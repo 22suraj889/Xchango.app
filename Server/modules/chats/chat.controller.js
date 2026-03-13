@@ -1,0 +1,227 @@
+const { Chat, Message } = require("./chat.model");
+
+// ─── Get User's Chats ──────────────────────────────────────
+
+const getChats = async (req, res, next) => {
+  try {
+    const chats = await Chat.find({
+      participants: req.user.userId,
+    })
+      .populate("participants", "username profilePicture")
+      .populate("exchange", "status")
+      .sort({ "lastMessage.timestamp": -1 })
+      .lean();
+
+    // Add unread count for each chat
+    const chatsWithUnread = await Promise.all(
+      chats.map(async (chat) => {
+        const unreadCount = await Message.countDocuments({
+          chat: chat._id,
+          sender: { $ne: req.user.userId },
+          seen: false,
+        });
+        return { ...chat, unreadCount };
+      })
+    );
+
+    res.json({
+      success: true,
+      chats: chatsWithUnread,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Get Messages for a Chat ───────────────────────────────
+
+const getMessages = async (req, res, next) => {
+  try {
+    const { chatId } = req.params;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
+    const skip = (page - 1) * limit;
+
+    // Verify user is a participant
+    const chat = await Chat.findOne({
+      _id: chatId,
+      participants: req.user.userId,
+    });
+
+    if (!chat) {
+      return res.status(404).json({
+        success: false,
+        error: "Chat not found.",
+      });
+    }
+
+    const [messages, total] = await Promise.all([
+      Message.find({ chat: chatId })
+        .populate("sender", "username profilePicture")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Message.countDocuments({ chat: chatId }),
+    ]);
+
+    res.json({
+      success: true,
+      messages,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit),
+        hasMore: page * limit < total,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Send Message ──────────────────────────────────────────
+
+const sendMessage = async (req, res, next) => {
+  try {
+    const { chatId } = req.params;
+    const { text } = req.body;
+
+    if (!text || !text.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Message text is required.",
+      });
+    }
+
+    // Verify user is a participant
+    const chat = await Chat.findOne({
+      _id: chatId,
+      participants: req.user.userId,
+    });
+
+    if (!chat) {
+      return res.status(404).json({
+        success: false,
+        error: "Chat not found.",
+      });
+    }
+
+    // Create message
+    const message = new Message({
+      chat: chatId,
+      sender: req.user.userId,
+      text: text.trim(),
+    });
+
+    await message.save();
+
+    // Update chat's lastMessage
+    chat.lastMessage = {
+      text: text.trim(),
+      sender: req.user.userId,
+      timestamp: new Date(),
+    };
+    await chat.save();
+
+    await message.populate("sender", "username profilePicture");
+
+    // Emit real-time event via Socket.IO (if available)
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`chat:${chatId}`).emit("new-message", {
+        chatId,
+        message,
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Mark Messages as Seen ─────────────────────────────────
+
+const markSeen = async (req, res, next) => {
+  try {
+    const { chatId } = req.params;
+
+    // Verify user is a participant
+    const chat = await Chat.findOne({
+      _id: chatId,
+      participants: req.user.userId,
+    });
+
+    if (!chat) {
+      return res.status(404).json({
+        success: false,
+        error: "Chat not found.",
+      });
+    }
+
+    // Mark all messages from other users as seen
+    await Message.updateMany(
+      {
+        chat: chatId,
+        sender: { $ne: req.user.userId },
+        seen: false,
+      },
+      { seen: true }
+    );
+
+    // Emit seen event via Socket.IO
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`chat:${chatId}`).emit("messages-seen", {
+        chatId,
+        seenBy: req.user.userId,
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Messages marked as seen.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Get Total Unread Count ────────────────────────────────
+
+const getUnreadCount = async (req, res, next) => {
+  try {
+    // Get all chats the user is part of
+    const chats = await Chat.find({
+      participants: req.user.userId,
+    }).select("_id");
+
+    const chatIds = chats.map((c) => c._id);
+
+    const unreadCount = await Message.countDocuments({
+      chat: { $in: chatIds },
+      sender: { $ne: req.user.userId },
+      seen: false,
+    });
+
+    res.json({
+      success: true,
+      unreadCount,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = {
+  getChats,
+  getMessages,
+  sendMessage,
+  markSeen,
+  getUnreadCount,
+};

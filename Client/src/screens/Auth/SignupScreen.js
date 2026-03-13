@@ -1,0 +1,532 @@
+import React, { useState, useContext, useEffect } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+} from "react-native";
+import * as Google from "expo-auth-session/providers/google";
+import * as WebBrowser from "expo-web-browser";
+import { AuthContext } from "../../context/AuthContext";
+import client from "../../api/client";
+
+WebBrowser.maybeCompleteAuthSession();
+
+const GOOGLE_CLIENT_ID =
+  "505460267737-bfp8hag9g7k17aurghucp43rt9lt0ltk.apps.googleusercontent.com";
+
+export default function SignupScreen({ navigation }) {
+  // ── Form fields ──
+  const [formData, setFormData] = useState({
+    username: "",
+    email: "",
+    password: "",
+    phone: "",
+    houseNumber: "",
+    building: "",
+    landmark: "",
+    city: "",
+    state: "",
+    pincode: "",
+    country: "India",
+  });
+
+  // ── OTP states ──
+  const [emailOtp, setEmailOtp] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [emailVerificationToken, setEmailVerificationToken] = useState("");
+  const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
+
+  // ── Loading states ──
+  const [emailOtpSending, setEmailOtpSending] = useState(false);
+  const [phoneOtpSending, setPhoneOtpSending] = useState(false);
+  const [emailOtpVerifying, setEmailOtpVerifying] = useState(false);
+  const [phoneOtpVerifying, setPhoneOtpVerifying] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const { signup, googleLogin } = useContext(AuthContext);
+
+  // ── Google Auth ──
+  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
+    clientId: GOOGLE_CLIENT_ID,
+  });
+
+  useEffect(() => {
+    if (response?.type === "success") {
+      handleGoogleSignup(response.params.id_token);
+    } else if (response?.type === "error") {
+      Alert.alert("Error", "Google sign-in failed. Please try again.");
+    }
+  }, [response]);
+
+  const handleChange = (key, value) => {
+    setFormData({ ...formData, [key]: value });
+  };
+
+  // ── Email OTP ──
+  const handleSendEmailOtp = async () => {
+    if (!formData.email) {
+      Alert.alert("Error", "Please enter your email first");
+      return;
+    }
+    setEmailOtpSending(true);
+    try {
+      const { data } = await client.post("/auth/send-email-otp", { email: formData.email });
+      if (data.success) {
+        Alert.alert("Success", "OTP sent to your email.");
+      }
+    } catch (error) {
+      Alert.alert("Error", error.response?.data?.error || "Failed to send email OTP");
+    } finally {
+      setEmailOtpSending(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    if (!emailOtp) {
+      Alert.alert("Error", "Please enter the email OTP");
+      return;
+    }
+    setEmailOtpVerifying(true);
+    try {
+      const { data } = await client.post("/auth/verify-email-otp", {
+        email: formData.email,
+        otp: emailOtp,
+      });
+      if (data.success) {
+        setEmailVerified(true);
+        setEmailVerificationToken(data.token);
+        Alert.alert("Success", "Email verified!");
+      }
+    } catch (error) {
+      Alert.alert("Error", error.response?.data?.error || "Invalid email OTP");
+    } finally {
+      setEmailOtpVerifying(false);
+    }
+  };
+
+  // ── Phone OTP ──
+  const handleSendPhoneOtp = async () => {
+    if (!formData.phone) {
+      Alert.alert("Error", "Please enter your phone number first");
+      return;
+    }
+    setPhoneOtpSending(true);
+    try {
+      const { data } = await client.post("/auth/send-phone-otp", { phone: formData.phone });
+      if (data.success) {
+        Alert.alert("Success", "OTP sent to your phone.");
+      }
+    } catch (error) {
+      Alert.alert("Error", error.response?.data?.error || "Failed to send phone OTP");
+    } finally {
+      setPhoneOtpSending(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    if (!phoneOtp) {
+      Alert.alert("Error", "Please enter the phone OTP");
+      return;
+    }
+    setPhoneOtpVerifying(true);
+    try {
+      const { data } = await client.post("/auth/verify-phone-otp", {
+        phone: formData.phone,
+        otp: phoneOtp,
+      });
+      if (data.success) {
+        setPhoneVerified(true);
+        setPhoneVerificationToken(data.token);
+        Alert.alert("Success", "Phone verified!");
+      }
+    } catch (error) {
+      Alert.alert("Error", error.response?.data?.error || "Invalid phone OTP");
+    } finally {
+      setPhoneOtpVerifying(false);
+    }
+  };
+
+  // ── Signup ──
+  const handleSignup = async () => {
+    const { username, password, houseNumber, building, city, state, pincode } = formData;
+
+    if (!username || !password || !houseNumber || !building || !city || !state || !pincode) {
+      Alert.alert("Error", "Please fill in all required fields");
+      return;
+    }
+    if (!emailVerified) {
+      Alert.alert("Error", "Please verify your email first");
+      return;
+    }
+    if (!phoneVerified) {
+      Alert.alert("Error", "Please verify your phone number first");
+      return;
+    }
+
+    setLoading(true);
+    const result = await signup({
+      ...formData,
+      emailVerificationToken,
+      phoneVerificationToken,
+    });
+    setLoading(false);
+
+    if (!result.success) {
+      Alert.alert("Signup Failed", result.error);
+    }
+  };
+
+  // ── Google ──
+  const handleGoogleSignup = async (idToken) => {
+    setGoogleLoading(true);
+    const result = await googleLogin(idToken);
+    setGoogleLoading(false);
+    if (!result.success) {
+      Alert.alert("Google Sign-Up Failed", result.error);
+    }
+  };
+
+  const canSubmit = emailVerified && phoneVerified && !loading;
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Create Account</Text>
+
+      {/* ── Basic Info ── */}
+      <Text style={styles.sectionTitle}>Account Details</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="Username"
+        value={formData.username}
+        onChangeText={(t) => handleChange("username", t)}
+        autoCapitalize="none"
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Password"
+        value={formData.password}
+        onChangeText={(t) => handleChange("password", t)}
+        secureTextEntry
+      />
+
+      {/* ── Email with OTP ── */}
+      <Text style={styles.sectionTitle}>
+        Email Verification {emailVerified && "✅"}
+      </Text>
+      <View style={styles.otpRow}>
+        <TextInput
+          style={[styles.input, styles.otpInput]}
+          placeholder="Email"
+          value={formData.email}
+          onChangeText={(t) => handleChange("email", t)}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          editable={!emailVerified}
+        />
+        <TouchableOpacity
+          style={[styles.otpButton, emailVerified && styles.disabledButton]}
+          onPress={handleSendEmailOtp}
+          disabled={emailOtpSending || emailVerified}
+        >
+          {emailOtpSending ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Text style={styles.otpButtonText}>Send OTP</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+      {!emailVerified && (
+        <View style={styles.otpRow}>
+          <TextInput
+            style={[styles.input, styles.otpInput]}
+            placeholder="Email OTP"
+            value={emailOtp}
+            onChangeText={setEmailOtp}
+            keyboardType="number-pad"
+            maxLength={6}
+          />
+          <TouchableOpacity
+            style={styles.verifyButton}
+            onPress={handleVerifyEmailOtp}
+            disabled={emailOtpVerifying}
+          >
+            {emailOtpVerifying ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <Text style={styles.otpButtonText}>Verify</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* ── Phone with OTP ── */}
+      <Text style={styles.sectionTitle}>
+        Phone Verification {phoneVerified && "✅"}
+      </Text>
+      <View style={styles.otpRow}>
+        <TextInput
+          style={[styles.input, styles.otpInput]}
+          placeholder="Phone (+1234567890)"
+          value={formData.phone}
+          onChangeText={(t) => handleChange("phone", t)}
+          keyboardType="phone-pad"
+          editable={!phoneVerified}
+        />
+        <TouchableOpacity
+          style={[styles.otpButton, phoneVerified && styles.disabledButton]}
+          onPress={handleSendPhoneOtp}
+          disabled={phoneOtpSending || phoneVerified}
+        >
+          {phoneOtpSending ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Text style={styles.otpButtonText}>Send OTP</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+      {!phoneVerified && (
+        <View style={styles.otpRow}>
+          <TextInput
+            style={[styles.input, styles.otpInput]}
+            placeholder="Phone OTP"
+            value={phoneOtp}
+            onChangeText={setPhoneOtp}
+            keyboardType="number-pad"
+            maxLength={6}
+          />
+          <TouchableOpacity
+            style={styles.verifyButton}
+            onPress={handleVerifyPhoneOtp}
+            disabled={phoneOtpVerifying}
+          >
+            {phoneOtpVerifying ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <Text style={styles.otpButtonText}>Verify</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* ── Address ── */}
+      <Text style={styles.sectionTitle}>Address</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="House Number *"
+        value={formData.houseNumber}
+        onChangeText={(t) => handleChange("houseNumber", t)}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Building / Apartment *"
+        value={formData.building}
+        onChangeText={(t) => handleChange("building", t)}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Landmark (optional)"
+        value={formData.landmark}
+        onChangeText={(t) => handleChange("landmark", t)}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="City *"
+        value={formData.city}
+        onChangeText={(t) => handleChange("city", t)}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="State *"
+        value={formData.state}
+        onChangeText={(t) => handleChange("state", t)}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Pincode *"
+        value={formData.pincode}
+        onChangeText={(t) => handleChange("pincode", t)}
+        keyboardType="number-pad"
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Country"
+        value={formData.country}
+        onChangeText={(t) => handleChange("country", t)}
+      />
+
+      {/* ── Submit ── */}
+      <TouchableOpacity
+        style={[styles.button, !canSubmit && styles.disabledButton]}
+        onPress={handleSignup}
+        disabled={!canSubmit}
+      >
+        {loading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.buttonText}>Create Account</Text>
+        )}
+      </TouchableOpacity>
+
+      {/* ── Google ── */}
+      <View style={styles.dividerContainer}>
+        <View style={styles.dividerLine} />
+        <Text style={styles.dividerText}>OR</Text>
+        <View style={styles.dividerLine} />
+      </View>
+
+      <TouchableOpacity
+        style={styles.googleButton}
+        onPress={() => promptAsync()}
+        disabled={!request || loading || googleLoading}
+      >
+        {googleLoading ? (
+          <ActivityIndicator color="#333" />
+        ) : (
+          <>
+            <Text style={styles.googleIcon}>G</Text>
+            <Text style={styles.googleButtonText}>Continue with Google</Text>
+          </>
+        )}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.link}
+        onPress={() => navigation.goBack()}
+      >
+        <Text style={styles.linkText}>Already have an account? Login</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexGrow: 1,
+    padding: 20,
+    paddingTop: 50,
+    backgroundColor: "#fff",
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: "bold",
+    textAlign: "center",
+    marginBottom: 20,
+    color: "#333",
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#555",
+    marginBottom: 8,
+    marginTop: 12,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#ddd",
+    padding: 14,
+    borderRadius: 8,
+    marginBottom: 12,
+    fontSize: 15,
+  },
+  otpRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginBottom: 4,
+  },
+  otpInput: {
+    flex: 1,
+  },
+  otpButton: {
+    backgroundColor: "#007AFF",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    minWidth: 90,
+  },
+  verifyButton: {
+    backgroundColor: "#28a745",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    minWidth: 90,
+  },
+  otpButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  button: {
+    backgroundColor: "#007AFF",
+    padding: 15,
+    borderRadius: 8,
+    alignItems: "center",
+    marginTop: 15,
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  buttonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+  dividerContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 20,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#ddd",
+  },
+  dividerText: {
+    marginHorizontal: 12,
+    color: "#999",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  googleButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#ddd",
+    padding: 15,
+    borderRadius: 8,
+  },
+  googleIcon: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#4285F4",
+    marginRight: 10,
+  },
+  googleButtonText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#333",
+  },
+  link: {
+    marginTop: 20,
+    marginBottom: 40,
+    alignItems: "center",
+  },
+  linkText: {
+    color: "#007AFF",
+    fontSize: 16,
+  },
+});
