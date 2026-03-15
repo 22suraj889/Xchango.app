@@ -6,6 +6,9 @@ const {
   updateUsername,
   sendEmailUpdateOtp,
   updateEmail,
+  sendPhoneUpdateOtp,
+  updatePhone,
+  updateAddress,
   completeProfile,
 } = require("./user.controller");
 
@@ -16,6 +19,9 @@ router.get("/me", getProfile);
 router.put("/update-username", updateUsername);
 router.post("/send-email-update-otp", sendEmailUpdateOtp);
 router.put("/update-email", updateEmail);
+router.post("/send-phone-update-otp", sendPhoneUpdateOtp);
+router.put("/update-phone", updatePhone);
+router.put("/update-address", updateAddress);
 router.put("/complete-profile", completeProfile);
 
 module.exports = router;

@@ -3,9 +3,11 @@ const {
   generateOTP,
   storeOTP,
   verifyOTP,
+  sendOTP,
   sendEmailOTP,
 } = require("../../utils/otp.util");
 const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
+const { verifyVerificationToken } = require("../../config/jwt");
 
 // ─── Get Profile ───────────────────────────────────────────
 
@@ -147,9 +149,86 @@ const updateEmail = async (req, res, next) => {
   }
 };
 
-// ─── Complete Profile (Google users) ────────────────────────
+// ─── Send Phone Update OTP ──────────────────────────────────
 
-const completeProfile = async (req, res, next) => {
+const sendPhoneUpdateOtp = async (req, res, next) => {
+  try {
+    const { newPhone } = req.body;
+
+    if (!newPhone) {
+      return res.status(400).json({
+        success: false,
+        error: "New phone number is required.",
+      });
+    }
+
+    // Check if phone is already in use
+    const existing = await User.findOne({
+      phone: newPhone,
+      _id: { $ne: req.user.userId },
+    });
+
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        error: "Phone number already in use.",
+      });
+    }
+
+    const code = generateOTP();
+    storeOTP(newPhone, code);
+    await sendOTP(newPhone, code);
+
+    res.json({
+      success: true,
+      message: "OTP sent to new phone number.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Update Phone ──────────────────────────────────────────
+
+const updatePhone = async (req, res, next) => {
+  try {
+    const { newPhone, otp } = req.body;
+
+    if (!newPhone || !otp) {
+      return res.status(400).json({
+        success: false,
+        error: "New phone number and OTP are required.",
+      });
+    }
+
+    // Verify OTP
+    const otpValid = verifyOTP(newPhone, otp);
+    if (!otpValid) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid or expired OTP.",
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user.userId,
+      { phone: newPhone },
+      { new: true, runValidators: true }
+    );
+
+    res.json({
+      success: true,
+      message: "Phone number updated successfully.",
+      user: user.toJSON(),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Update Address ─────────────────────────────────────────
+
+const updateAddress = async (req, res, next) => {
   try {
     const { houseNumber, building, landmark, city, state, pincode, country } = req.body;
 
@@ -197,6 +276,113 @@ const completeProfile = async (req, res, next) => {
 
     res.json({
       success: true,
+      message: "Address updated successfully.",
+      user: user.toJSON(),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Complete Profile (Google users) ────────────────────────
+
+const completeProfile = async (req, res, next) => {
+  try {
+    const {
+      houseNumber, building, landmark, city, state, pincode, country,
+      phone, phoneVerificationToken,
+    } = req.body;
+
+    if (!houseNumber || !building || !city || !state || !pincode) {
+      return res.status(400).json({
+        success: false,
+        error: "House number, building, city, state, and pincode are required.",
+      });
+    }
+
+    // Validate phone + verification token if provided
+    const updateFields = {
+      houseNumber,
+      building,
+      landmark: landmark || "",
+      city,
+      state,
+      pincode,
+      country: country || "India",
+    };
+
+    if (phone && phoneVerificationToken) {
+      // Verify the signed token
+      let decodedPhone;
+      try {
+        decodedPhone = verifyVerificationToken(phoneVerificationToken);
+      } catch (err) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid or expired phone verification token.",
+        });
+      }
+
+      if (decodedPhone.phone !== phone) {
+        return res.status(400).json({
+          success: false,
+          error: "Phone number mismatch with verification token.",
+        });
+      }
+
+      // Check uniqueness
+      const existingPhone = await User.findOne({
+        phone,
+        _id: { $ne: req.user.userId },
+      });
+
+      if (existingPhone) {
+        return res.status(409).json({
+          success: false,
+          error: "Phone number already in use by another account.",
+        });
+      }
+
+      updateFields.phone = phone;
+      updateFields.phoneVerified = true;
+    } else if (phone && !phoneVerificationToken) {
+      return res.status(400).json({
+        success: false,
+        error: "Phone verification token is required when providing a phone number.",
+      });
+    }
+
+    // Geocode address
+    const fullAddress = buildFullAddress({ houseNumber, building, landmark, city, state, pincode, country });
+    const location = await geocodeAddress(fullAddress);
+
+    if (!location) {
+      return res.status(400).json({
+        success: false,
+        error: "Could not geocode address. Please check your address.",
+      });
+    }
+
+    updateFields.location = {
+      type: "Point",
+      coordinates: location.coordinates,
+    };
+
+    const user = await User.findByIdAndUpdate(
+      req.user.userId,
+      updateFields,
+      { new: true, runValidators: true }
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    res.json({
+      success: true,
       message: "Profile completed successfully.",
       user: user.toJSON(),
     });
@@ -210,5 +396,8 @@ module.exports = {
   updateUsername,
   sendEmailUpdateOtp,
   updateEmail,
+  sendPhoneUpdateOtp,
+  updatePhone,
+  updateAddress,
   completeProfile,
 };

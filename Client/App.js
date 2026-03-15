@@ -1,6 +1,6 @@
 import "react-native-gesture-handler"; // MUST BE AT TOP
-import React, { useContext } from "react";
-import { View, ActivityIndicator } from "react-native";
+import React, { useContext, useEffect } from "react";
+import { View, ActivityIndicator, Platform } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { AuthProvider, AuthContext } from "./src/context/AuthContext";
 import AuthStack from "./src/navigation/AuthStack";
@@ -43,6 +43,21 @@ const AppNav = () => {
 };
 
 export default function App() {
+  useEffect(() => {
+    if (Platform.OS === "web") {
+      const style = document.createElement("style");
+      style.textContent = `
+        body {
+          overflow-y: auto !important;
+        }
+        #root {
+          height: 100vh;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+  }, []);
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>

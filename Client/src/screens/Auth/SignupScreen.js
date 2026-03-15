@@ -197,7 +197,12 @@ export default function SignupScreen({ navigation }) {
   const canSubmit = emailVerified && phoneVerified && !loading;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView 
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
       <Text style={styles.title}>Create Account</Text>
 
       {/* ── Basic Info ── */}

@@ -116,11 +116,14 @@ export const AuthProvider = ({ children }) => {
   };
 
   /**
-   * Check if logged-in user needs to complete their profile (no location).
-   * Google users created without address will have coordinates [0, 0].
+   * Check if logged-in user needs to complete their profile.
+   * Google users created without address/phone will need completion.
    */
   const needsProfileCompletion = () => {
     if (!user) return false;
+    // Check if phone is missing
+    if (!user.phone) return true;
+    // Check if location is default [0, 0]
     const coords = user.location?.coordinates;
     if (!coords) return true;
     return coords[0] === 0 && coords[1] === 0;
