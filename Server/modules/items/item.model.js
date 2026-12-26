@@ -16,18 +16,64 @@ const itemSchema = new mongoose.Schema(
     },
     worth: {
       type: Number,
-      required: [true, "Item worth/price is required"],
       min: [0, "Worth cannot be negative"],
+      default: 0,
     },
     images: {
       type: [String],
-      default: [],
+      validate: {
+        validator: (v) => v.length >= 1,
+        message: "At least one image is required",
+      },
     },
-    address: {
+
+    // ─── Granular Address Fields ──────────────────────────────
+    houseNumber: {
       type: String,
-      required: [true, "Address is required"],
+      trim: true,
+      default: "",
+    },
+    building: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    landmark: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    city: {
+      type: String,
+      required: [true, "City is required"],
       trim: true,
     },
+    state: {
+      type: String,
+      required: [true, "State is required"],
+      trim: true,
+    },
+    pincode: {
+      type: String,
+      required: [true, "Pincode is required"],
+      trim: true,
+    },
+
+    // Computed full address string (for display / geo queries)
+    address: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    // ─── Contact ─────────────────────────────────────────────
+    phone: {
+      type: String,
+      required: [true, "Phone number is required"],
+      trim: true,
+    },
+
+    // ─── Geo Location ────────────────────────────────────────
     location: {
       type: {
         type: String,
@@ -36,9 +82,10 @@ const itemSchema = new mongoose.Schema(
       },
       coordinates: {
         type: [Number], // [longitude, latitude]
-        required: [true, "Location coordinates are required"],
+        default: [0, 0],
       },
     },
+
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

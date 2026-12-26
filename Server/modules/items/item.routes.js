@@ -3,6 +3,7 @@ const router = express.Router();
 const auth = require("../../middlewares/auth.middleware");
 const {
   getItems,
+  getMyItems,
   getItemById,
   createItem,
   updateItem,
@@ -11,9 +12,11 @@ const {
 
 // Public routes
 router.get("/", getItems);
+
+// Protected routes — put /mine BEFORE /:id so it doesn't get caught as an ID
+router.get("/mine", auth, getMyItems);
 router.get("/:id", getItemById);
 
-// Protected routes
 router.post("/", auth, createItem);
 router.put("/:id", auth, updateItem);
 router.delete("/:id", auth, deleteItem);

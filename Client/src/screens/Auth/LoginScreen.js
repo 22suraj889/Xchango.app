@@ -7,15 +7,24 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Platform,
 } from "react-native";
 import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
+import { makeRedirectUri } from "expo-auth-session";
 import { AuthContext } from "../../context/AuthContext";
 
 WebBrowser.maybeCompleteAuthSession();
 
 const GOOGLE_CLIENT_ID =
   "505460267737-bfp8hag9g7k17aurghucp43rt9lt0ltk.apps.googleusercontent.com";
+
+// Build a stable redirect URI per platform
+const redirectUri = makeRedirectUri({
+  scheme: "xchango",
+  // For web: uses the current origin (e.g. http://localhost:8081)
+  // For native: uses xchango:// scheme
+});
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState("");
@@ -24,8 +33,14 @@ export default function LoginScreen({ navigation }) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const { login, googleLogin } = useContext(AuthContext);
 
+  // Log the redirect URI so you know what to add in Google Console
+  useEffect(() => {
+    console.log("Google OAuth redirect URI:", redirectUri);
+  }, []);
+
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     clientId: GOOGLE_CLIENT_ID,
+    redirectUri,
   });
 
   useEffect(() => {

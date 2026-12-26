@@ -1,5 +1,9 @@
 const Item = require("./item.model");
-const { nearSphereQuery } = require("../../utils/geo.util");
+const {
+  nearSphereQuery,
+  buildFullAddress,
+  geocodeAddress,
+} = require("../../utils/geo.util");
 
 // ─── Get Items (paginated, with optional distance filter) ──
 
@@ -9,10 +13,15 @@ const getItems = async (req, res, next) => {
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const { lat, lng, maxDistance } = req.query;
+    const { lat, lng, maxDistance, excludeOwner } = req.query;
 
     // Build query filter
     let filter = { status: "AVAILABLE" };
+
+    // Exclude a specific owner's items (so users don't see their own)
+    if (excludeOwner) {
+      filter.owner = { $ne: excludeOwner };
+    }
 
     // Distance filter (if lat, lng, maxDistance are all provided)
     if (lat && lng && maxDistance) {
@@ -24,6 +33,42 @@ const getItems = async (req, res, next) => {
       );
       filter = { ...filter, ...geoFilter };
     }
+
+    const [items, total] = await Promise.all([
+      Item.find(filter)
+        .populate("owner", "username profilePicture")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Item.countDocuments(filter),
+    ]);
+
+    res.json({
+      success: true,
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit),
+        hasMore: page * limit < total,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─── Get My Items (current user's items) ───────────────────
+
+const getMyItems = async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 50));
+    const skip = (page - 1) * limit;
+
+    const filter = { owner: req.user.userId };
 
     const [items, total] = await Promise.all([
       Item.find(filter)
@@ -79,26 +124,92 @@ const getItemById = async (req, res, next) => {
 
 const createItem = async (req, res, next) => {
   try {
-    const { name, description, worth, images, address, location } = req.body;
-
-    if (!name || worth === undefined || !address || !location) {
-      return res.status(400).json({
-        success: false,
-        error:
-          "Required fields: name, worth, address, location (with coordinates).",
-      });
-    }
-
-    const item = new Item({
+    const {
       name,
       description,
       worth,
-      images: images || [],
-      address,
-      location: {
-        type: "Point",
-        coordinates: location.coordinates, // [lng, lat]
-      },
+      images,
+      phone,
+      houseNumber,
+      building,
+      landmark,
+      city,
+      state,
+      pincode,
+    } = req.body;
+
+    // ── Validation ──────────────────────────────────────────
+    const errors = [];
+
+    if (!name || !name.trim()) {
+      errors.push("Item name is required.");
+    }
+    if (!images || !Array.isArray(images) || images.length === 0) {
+      errors.push("At least one image is required.");
+    }
+    if (!phone || !phone.trim()) {
+      errors.push("Phone number is required.");
+    }
+    if (!city || !city.trim()) {
+      errors.push("City is required.");
+    }
+    if (!state || !state.trim()) {
+      errors.push("State is required.");
+    }
+    if (!pincode || !pincode.trim()) {
+      errors.push("Pincode is required.");
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        success: false,
+        error: errors.join(" "),
+        errors,
+      });
+    }
+
+    // ── Build address & geocode ─────────────────────────────
+    const fullAddress = buildFullAddress({
+      houseNumber: houseNumber || "",
+      building: building || "",
+      landmark: landmark || "",
+      city,
+      state,
+      pincode,
+      country: "India",
+    });
+
+    let locationData = { type: "Point", coordinates: [0, 0] };
+
+    try {
+      const geocoded = await geocodeAddress(fullAddress);
+      if (
+        geocoded &&
+        geocoded.coordinates &&
+        geocoded.coordinates[0] != null &&
+        geocoded.coordinates[1] != null
+      ) {
+        locationData = { type: "Point", coordinates: geocoded.coordinates };
+      }
+    } catch (geoError) {
+      console.warn("Geocoding failed, using default coordinates:", geoError.message);
+    }
+
+    // ── Create item ─────────────────────────────────────────
+    const item = new Item({
+      name: name.trim(),
+      description: description || "",
+      worth: worth || 0,
+      images,
+      phone: phone.trim(),
+      houseNumber: houseNumber || "",
+      building: building || "",
+      landmark: landmark || "",
+      city: city.trim(),
+      state: state.trim(),
+      pincode: pincode.trim(),
+      address: fullAddress,
+      location: locationData,
       owner: req.user.userId,
     });
 
@@ -143,6 +254,13 @@ const updateItem = async (req, res, next) => {
       "description",
       "worth",
       "images",
+      "phone",
+      "houseNumber",
+      "building",
+      "landmark",
+      "city",
+      "state",
+      "pincode",
       "address",
       "location",
     ];
@@ -211,6 +329,7 @@ const deleteItem = async (req, res, next) => {
 
 module.exports = {
   getItems,
+  getMyItems,
   getItemById,
   createItem,
   updateItem,

@@ -7,6 +7,7 @@ import {
 } from "@react-navigation/drawer";
 import { View, StyleSheet } from "react-native";
 import HomeStack from "./HomeStack";
+import MyItemsStack from "./MyItemsStack";
 import ChatStack from "./ChatStack";
 import ExchangesListScreen from "../screens/Exchanges/ExchangesListScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
@@ -41,6 +42,7 @@ export default function AppDrawer() {
       drawerContent={(props) => <CustomDrawerContent {...props} />}
     >
       <Drawer.Screen name="Home" component={HomeStack} />
+      <Drawer.Screen name="My Items" component={MyItemsStack} />
       <Drawer.Screen name="Exchanges" component={ExchangesListScreen} />
       <Drawer.Screen name="Chats" component={ChatStack} />
       <Drawer.Screen name="Profile" component={ProfileScreen} />

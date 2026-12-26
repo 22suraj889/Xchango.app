@@ -2,7 +2,6 @@ import React, { useState, useEffect, useContext } from "react";
 import {
   View,
   Text,
-  Image,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import client from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
+import ImageCarousel from "../../components/ImageCarousel";
 
 export default function ItemDetailsScreen({ route, navigation }) {
   const { itemId } = route.params;
@@ -42,11 +42,8 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   const fetchMyItems = async () => {
     try {
-      // Temporary: using the generic search to find my items
-      // In a real app, you'd have a specific /users/me/items endpoint
-      const { data } = await client.get("/items?limit=100");
-      const mine = data.items.filter((i) => i.owner._id === user._id);
-      setMyItems(mine);
+      const { data } = await client.get("/items/mine");
+      setMyItems(data.items || []);
     } catch (error) {
       console.log("Error fetching my items");
     }
@@ -74,12 +71,9 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   return (
     <ScrollView style={styles.container}>
-      <Image
-        source={{
-          uri: item.images[0] || "https://via.placeholder.com/300",
-        }}
-        style={styles.image}
-      />
+      {/* ─── Image Carousel ─────────────────────────────────── */}
+      <ImageCarousel images={item.images || []} height={320} />
+
       <View style={styles.info}>
         <Text style={styles.title}>{item.name}</Text>
         <Text style={styles.price}>Worth: ${item.worth}</Text>
@@ -139,11 +133,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#fff",
-  },
-  image: {
-    width: "100%",
-    height: 300,
-    resizeMode: "cover",
   },
   info: {
     padding: 20,
