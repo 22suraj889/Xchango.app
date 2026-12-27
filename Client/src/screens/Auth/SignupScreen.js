@@ -13,6 +13,7 @@ import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import { colors } from "../../theme";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -38,6 +39,7 @@ export default function SignupScreen({ navigation }) {
   // ── OTP states ──
   const [emailOtp, setEmailOtp] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
+  const [emailOtpError, setEmailOtpError] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
@@ -73,17 +75,18 @@ export default function SignupScreen({ navigation }) {
   // ── Email OTP ──
   const handleSendEmailOtp = async () => {
     if (!formData.email) {
-      Alert.alert("Error", "Please enter your email first");
+      setEmailOtpError("Please enter your email first");
       return;
     }
     setEmailOtpSending(true);
+    setEmailOtpError("");
     try {
       const { data } = await client.post("/auth/send-email-otp", { email: formData.email });
       if (data.success) {
         Alert.alert("Success", "OTP sent to your email.");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to send email OTP");
+      setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
     } finally {
       setEmailOtpSending(false);
     }
@@ -204,6 +207,9 @@ export default function SignupScreen({ navigation }) {
       showsVerticalScrollIndicator={false}
     >
       <Text style={styles.title}>Create Account</Text>
+      <Text style={styles.subtitle}>
+        Join the community and give good things a second life.
+      </Text>
 
       {/* ── Basic Info ── */}
       <Text style={styles.sectionTitle}>Account Details</Text>
@@ -231,7 +237,10 @@ export default function SignupScreen({ navigation }) {
           style={[styles.input, styles.otpInput]}
           placeholder="Email"
           value={formData.email}
-          onChangeText={(t) => handleChange("email", t)}
+          onChangeText={(t) => {
+            handleChange("email", t);
+            setEmailOtpError("");
+          }}
           keyboardType="email-address"
           autoCapitalize="none"
           editable={!emailVerified}
@@ -248,6 +257,11 @@ export default function SignupScreen({ navigation }) {
           )}
         </TouchableOpacity>
       </View>
+      {emailOtpError ? (
+        <Text style={styles.errorText} accessibilityRole="alert">
+          {emailOtpError}
+        </Text>
+      ) : null}
       {!emailVerified && (
         <View style={styles.otpRow}>
           <TextInput
@@ -415,31 +429,44 @@ export default function SignupScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    padding: 20,
-    paddingTop: 50,
-    backgroundColor: "#fff",
+    width: "100%",
+    maxWidth: 760,
+    alignSelf: "center",
+    padding: 24,
+    paddingTop: 36,
+    backgroundColor: colors.background,
   },
   title: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: "bold",
     textAlign: "center",
+    marginBottom: 6,
+    color: colors.text,
+  },
+  subtitle: {
+    color: colors.muted,
+    textAlign: "center",
+    fontSize: 14,
+    lineHeight: 21,
     marginBottom: 20,
-    color: "#333",
+    paddingHorizontal: 12,
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "600",
-    color: "#555",
+    color: colors.text,
     marginBottom: 8,
     marginTop: 12,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 12,
     marginBottom: 12,
     fontSize: 15,
+    backgroundColor: colors.surface,
+    color: colors.text,
   },
   otpRow: {
     flexDirection: "row",
@@ -450,8 +477,13 @@ const styles = StyleSheet.create({
   otpInput: {
     flex: 1,
   },
+  errorText: {
+    color: "#B00020",
+    fontSize: 13,
+    marginBottom: 8,
+  },
   otpButton: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: 8,
@@ -460,7 +492,7 @@ const styles = StyleSheet.create({
     minWidth: 90,
   },
   verifyButton: {
-    backgroundColor: "#28a745",
+    backgroundColor: colors.success,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: 8,
@@ -474,7 +506,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   button: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     padding: 15,
     borderRadius: 8,
     alignItems: "center",
@@ -496,11 +528,11 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: "#ddd",
+    backgroundColor: colors.border,
   },
   dividerText: {
     marginHorizontal: 12,
-    color: "#999",
+    color: colors.muted,
     fontSize: 14,
     fontWeight: "600",
   },
@@ -508,9 +540,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fff",
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     padding: 15,
     borderRadius: 8,
   },
@@ -523,7 +555,7 @@ const styles = StyleSheet.create({
   googleButtonText: {
     fontSize: 16,
     fontWeight: "600",
-    color: "#333",
+    color: colors.text,
   },
   link: {
     marginTop: 20,
@@ -531,7 +563,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   linkText: {
-    color: "#007AFF",
+    color: colors.primary,
     fontSize: 16,
   },
 });

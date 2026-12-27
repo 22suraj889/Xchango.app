@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import { colors } from "../../theme";
 
 export default function CompleteProfileScreen() {
   const { user, completeProfile } = useContext(AuthContext);
@@ -251,35 +252,41 @@ export default function CompleteProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    padding: 20,
-    paddingTop: 60,
-    backgroundColor: "#fff",
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    padding: 24,
+    paddingTop: 36,
+    backgroundColor: colors.background,
   },
   title: {
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: "bold",
     textAlign: "center",
-    marginBottom: 5,
-    color: "#333",
+    marginBottom: 8,
+    color: colors.text,
   },
   subtitle: {
     fontSize: 15,
     textAlign: "center",
     marginBottom: 25,
-    color: "#666",
-    paddingHorizontal: 10,
+    color: colors.muted,
+    paddingHorizontal: 14,
+    lineHeight: 22,
   },
   sectionContainer: {
     marginBottom: 20,
-    paddingBottom: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    padding: 18,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "bold",
-    color: "#444",
-    marginBottom: 10,
+    color: colors.text,
+    marginBottom: 14,
   },
   row: {
     flexDirection: "row",
@@ -287,26 +294,27 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 12,
     marginBottom: 12,
     fontSize: 15,
-    backgroundColor: "#fafafa",
+    backgroundColor: colors.background,
+    color: colors.text,
   },
   smallButton: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 12,
     marginLeft: 10,
     justifyContent: "center",
     alignItems: "center",
     minWidth: 90,
   },
   button: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     padding: 15,
-    borderRadius: 8,
+    borderRadius: 12,
     alignItems: "center",
     marginTop: 10,
     marginBottom: 30,
@@ -320,7 +328,7 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   verifiedText: {
-    color: "#34C759",
+    color: colors.success,
     marginTop: 8,
     fontWeight: "bold",
   },

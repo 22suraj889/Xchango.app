@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import { colors } from "../../theme";
 
 export default function ProfileScreen() {
   const { user, updateUser, logout } = useContext(AuthContext);
@@ -238,6 +239,7 @@ export default function ProfileScreen() {
           style={styles.avatar}
         />
         <Text style={styles.headerName}>{user?.username}</Text>
+        <Text style={styles.headerSubtitle}>Your Xchango profile</Text>
       </View>
 
       {/* ── Username Section ───────────────────────────────── */}
@@ -521,37 +523,54 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: 20,
-    backgroundColor: "#fff",
+    padding: 18,
+    paddingBottom: 30,
+    backgroundColor: colors.background,
     flexGrow: 1,
+    width: "100%",
+    maxWidth: 900,
+    alignSelf: "center",
   },
   header: {
     alignItems: "center",
-    marginBottom: 30,
+    marginBottom: 18,
+    paddingVertical: 24,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
   },
   avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    marginBottom: 10,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    marginBottom: 12,
+    borderWidth: 3,
+    borderColor: "rgba(255,255,255,0.8)",
   },
   headerName: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "bold",
-    color: "#333",
+    color: colors.surface,
+  },
+  headerSubtitle: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 13,
+    marginTop: 4,
   },
   section: {
-    marginBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f0f0f0",
-    paddingBottom: 15,
+    marginBottom: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   label: {
     fontSize: 13,
-    color: "#888",
-    marginBottom: 5,
+    color: colors.muted,
+    marginBottom: 8,
     textTransform: "uppercase",
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
+    fontWeight: "700",
   },
   displayRow: {
     flexDirection: "row",
@@ -561,21 +580,21 @@ const styles = StyleSheet.create({
   },
   value: {
     fontSize: 17,
-    color: "#333",
+    color: colors.text,
     flex: 1,
   },
   editLink: {
-    color: "#007AFF",
+    color: colors.primary,
     fontWeight: "600",
     fontSize: 14,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ddd",
-    padding: 12,
-    borderRadius: 8,
+    borderColor: colors.border,
+    padding: 13,
+    borderRadius: 12,
     fontSize: 16,
-    backgroundColor: "#fafafa",
+    backgroundColor: colors.background,
   },
   buttonRow: {
     flexDirection: "row",
@@ -583,16 +602,16 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   primaryBtn: {
-    backgroundColor: "#007AFF",
-    paddingVertical: 10,
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
     paddingHorizontal: 18,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   secondaryBtn: {
-    backgroundColor: "#888",
-    paddingVertical: 10,
+    backgroundColor: colors.muted,
+    paddingVertical: 12,
     paddingHorizontal: 18,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   btnText: {
     color: "#fff",
@@ -604,25 +623,25 @@ const styles = StyleSheet.create({
   },
   addressFieldLabel: {
     fontSize: 13,
-    color: "#666",
+    color: colors.muted,
     marginBottom: 4,
   },
   addressText: {
     fontSize: 16,
-    color: "#333",
+    color: colors.text,
     lineHeight: 22,
   },
   hint: {
     fontSize: 14,
-    color: "#888",
+    color: colors.muted,
     fontStyle: "italic",
   },
   logoutBtn: {
     marginTop: 20,
     marginBottom: 40,
-    backgroundColor: "#ff3b30",
-    padding: 15,
-    borderRadius: 8,
+    backgroundColor: colors.danger,
+    padding: 16,
+    borderRadius: 14,
     alignItems: "center",
   },
   logoutText: {

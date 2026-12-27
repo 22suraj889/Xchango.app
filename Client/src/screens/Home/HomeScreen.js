@@ -13,6 +13,7 @@ import client from "../../api/client";
 import * as Location from "expo-location";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
+import { colors } from "../../theme";
 
 // ─── Haversine distance (km) ───────────────────────────────
 function haversineKm(lat1, lon1, lat2, lon2) {
@@ -24,6 +25,22 @@ function haversineKm(lat1, lon1, lat2, lon2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getProfileLocation(user) {
+  const coordinates = user?.location?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length !== 2) return null;
+
+  const [longitude, latitude] = coordinates.map(Number);
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    (latitude === 0 && longitude === 0)
+  ) {
+    return null;
+  }
+
+  return { latitude, longitude };
 }
 
 export default function HomeScreen({ navigation }) {
@@ -39,6 +56,13 @@ export default function HomeScreen({ navigation }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      const profileLocation = getProfileLocation(user);
+      if (profileLocation) {
+        setLocation(profileLocation);
+        await fetchItems(profileLocation);
+        return;
+      }
+
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== "granted") {
@@ -157,15 +181,21 @@ export default function HomeScreen({ navigation }) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Xchango</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View>
+          <Text style={styles.headerTitle}>Xchango</Text>
+          <Text style={styles.headerSubtitle}>Find your next great swap</Text>
+        </View>
+        <View style={styles.headerActions}>
           <TouchableOpacity
             style={styles.addItemBtn}
             onPress={() => navigation.navigate("AddItem")}
           >
             <Text style={styles.addItemBtnText}>+ Add Item</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setModalVisible(true)}>
+          <TouchableOpacity
+            style={styles.filterButton}
+            onPress={() => setModalVisible(true)}
+          >
             <Text style={styles.filterBtn}>Filter ({distance}km)</Text>
           </TouchableOpacity>
         </View>
@@ -179,7 +209,7 @@ export default function HomeScreen({ navigation }) {
 
       {loading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
+          <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Finding items near you...</Text>
         </View>
       ) : (
@@ -233,50 +263,69 @@ export default function HomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f0f2f5",
+    backgroundColor: colors.background,
   },
   header: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
-    padding: 15,
-    backgroundColor: "#fff",
-    elevation: 2,
-    shadowColor: "#000",
+    rowGap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    backgroundColor: colors.surface,
+    elevation: 1,
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
   },
   headerTitle: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: "800",
-    color: "#1a1a1a",
+    color: colors.text,
+  },
+  headerSubtitle: {
+    color: colors.muted,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   filterBtn: {
-    color: "#007AFF",
+    color: colors.primary,
     fontWeight: "600",
-    fontSize: 14,
+    fontSize: 13,
+  },
+  filterButton: {
+    backgroundColor: colors.softBlue,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 14,
   },
   addItemBtn: {
-    backgroundColor: "#007AFF",
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
   },
   addItemBtnText: {
-    color: "#fff",
+    color: colors.surface,
     fontWeight: "700",
     fontSize: 14,
   },
   errorBanner: {
-    backgroundColor: "#FFF3CD",
+    backgroundColor: "#FFF7E8",
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "#FFE69C",
+    borderBottomColor: "#F8E5BE",
   },
   errorText: {
-    color: "#856404",
+    color: colors.warning,
     fontSize: 13,
     textAlign: "center",
   },
@@ -287,22 +336,25 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: "#888",
+    color: colors.muted,
     fontSize: 15,
   },
   list: {
-    padding: 10,
+    padding: 14,
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
   },
   emptyList: {
     flex: 1,
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 18,
     marginBottom: 14,
     overflow: "hidden",
     elevation: 3,
-    shadowColor: "#000",
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -320,31 +372,31 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 17,
     fontWeight: "700",
-    color: "#1a1a1a",
+    color: colors.text,
     flex: 1,
     marginRight: 8,
   },
   price: {
     fontSize: 16,
-    color: "#28a745",
+    color: colors.success,
     fontWeight: "700",
   },
   address: {
     fontSize: 13,
-    color: "#777",
+    color: colors.muted,
     marginBottom: 4,
   },
   distanceBadge: {
     marginTop: 4,
     alignSelf: "flex-start",
-    backgroundColor: "#EBF5FF",
+    backgroundColor: colors.softBlue,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
   },
   distanceText: {
     fontSize: 12,
-    color: "#007AFF",
+    color: colors.primary,
     fontWeight: "600",
   },
   emptyContainer: {
@@ -360,12 +412,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: "700",
-    color: "#333",
+    color: colors.text,
     marginBottom: 6,
   },
   emptySubtitle: {
     fontSize: 14,
-    color: "#888",
+    color: colors.muted,
     textAlign: "center",
   },
   modalOverlay: {
@@ -376,11 +428,11 @@ const styles = StyleSheet.create({
   },
   modalView: {
     width: 300,
-    backgroundColor: "white",
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderRadius: 22,
     padding: 24,
     alignItems: "center",
-    shadowColor: "#000",
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 12,
@@ -390,18 +442,18 @@ const styles = StyleSheet.create({
     fontSize: 18,
     marginBottom: 16,
     fontWeight: "700",
-    color: "#1a1a1a",
+    color: colors.text,
   },
   input: {
     height: 44,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     borderWidth: 1,
     width: "100%",
     marginBottom: 20,
     paddingHorizontal: 14,
     borderRadius: 10,
     fontSize: 16,
-    backgroundColor: "#fafafa",
+    backgroundColor: colors.background,
   },
   modalButtons: {
     flexDirection: "row",
@@ -414,17 +466,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalBtnCancel: {
-    backgroundColor: "#f0f0f0",
+    backgroundColor: colors.background,
   },
   modalBtnCancelText: {
-    color: "#666",
+    color: colors.muted,
     fontWeight: "600",
   },
   modalBtnApply: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
   },
   modalBtnApplyText: {
-    color: "#fff",
+    color: colors.surface,
     fontWeight: "700",
   },
 });

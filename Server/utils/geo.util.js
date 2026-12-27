@@ -13,27 +13,21 @@ const EARTH_RADIUS_KM = 6378.1;
 const kmToRadians = (km) => km / EARTH_RADIUS_KM;
 
 /**
- * Convert kilometres to metres (for MongoDB $nearSphere/$maxDistance).
- */
-const kmToMeters = (km) => km * 1000;
-
-/**
- * Build a MongoDB $nearSphere query filter for a GeoJSON location field.
+ * Build a MongoDB $geoWithin query filter for a GeoJSON location field.
  *
  * @param {string} field - The GeoJSON field name (e.g. "location")
  * @param {number} lng - Longitude
  * @param {number} lat - Latitude
  * @param {number} maxDistanceKm - Maximum distance in km
  */
-const nearSphereQuery = (field, lng, lat, maxDistanceKm) => {
+const geoWithinQuery = (field, lng, lat, maxDistanceKm) => {
   return {
     [field]: {
-      $nearSphere: {
-        $geometry: {
-          type: "Point",
-          coordinates: [parseFloat(lng), parseFloat(lat)],
-        },
-        $maxDistance: kmToMeters(maxDistanceKm),
+      $geoWithin: {
+        $centerSphere: [
+          [parseFloat(lng), parseFloat(lat)],
+          kmToRadians(maxDistanceKm),
+        ],
       },
     },
   };
@@ -55,4 +49,4 @@ const geocodeAddress = async (address) => {
     return null;
   }
 }
-module.exports = { kmToRadians, kmToMeters, nearSphereQuery, buildFullAddress, geocodeAddress, buildFullAddress };
+module.exports = { kmToRadians, geoWithinQuery, buildFullAddress, geocodeAddress };

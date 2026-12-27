@@ -32,8 +32,6 @@ const userSchema = new mongoose.Schema(
         },
         "Phone number is required",
       ],
-      unique: true,
-      sparse: true,
       trim: true,
     },
     phoneVerified: {

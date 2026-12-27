@@ -60,6 +60,13 @@ const createRequest = async (req, res, next) => {
       });
     }
 
+    if (requestedItem.isForExchange === false || offeredItem.isForExchange === false) {
+      return res.status(400).json({
+        success: false,
+        error: "Both items must be listed for exchange.",
+      });
+    }
+
     // Create exchange request
     const exchange = new Exchange({
       requester: req.user.userId,

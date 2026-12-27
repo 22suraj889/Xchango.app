@@ -96,6 +96,10 @@ const itemSchema = new mongoose.Schema(
       enum: ["AVAILABLE", "PENDING", "EXCHANGED"],
       default: "AVAILABLE",
     },
+    isForExchange: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     timestamps: true,

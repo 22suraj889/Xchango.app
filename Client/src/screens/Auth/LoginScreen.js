@@ -13,6 +13,7 @@ import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 import { makeRedirectUri } from "expo-auth-session";
 import { AuthContext } from "../../context/AuthContext";
+import { colors } from "../../theme";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -79,9 +80,15 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
+      <View style={styles.brandMark}>
+        <Text style={styles.brandMarkText}>X</Text>
+      </View>
       <Text style={styles.title}>Xchango</Text>
-      <Text style={styles.subtitle}>Login to continue</Text>
+      <Text style={styles.subtitle}>Swap more. Waste less.</Text>
 
+      <View style={styles.formCard}>
+        <Text style={styles.formTitle}>Welcome back</Text>
+        <Text style={styles.formHint}>Sign in to discover your next great find.</Text>
       <TextInput
         style={styles.input}
         placeholder="Email"
@@ -137,6 +144,7 @@ export default function LoginScreen({ navigation }) {
       >
         <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
       </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -145,34 +153,77 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: "center",
-    padding: 20,
-    backgroundColor: "#fff",
+    alignItems: "center",
+    padding: 24,
+    backgroundColor: colors.background,
+  },
+  brandMark: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+    transform: [{ rotate: "-6deg" }],
+  },
+  brandMarkText: {
+    color: colors.surface,
+    fontSize: 30,
+    fontWeight: "900",
   },
   title: {
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: "bold",
     textAlign: "center",
-    marginBottom: 10,
-    color: "#333",
+    marginBottom: 3,
+    color: colors.text,
   },
   subtitle: {
-    fontSize: 18,
+    fontSize: 15,
     textAlign: "center",
-    marginBottom: 30,
-    color: "#666",
+    marginBottom: 22,
+    color: colors.muted,
+  },
+  formCard: {
+    width: "100%",
+    maxWidth: 440,
+    padding: 24,
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: colors.text,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
+  },
+  formTitle: {
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: "800",
+    marginBottom: 5,
+  },
+  formHint: {
+    color: colors.muted,
+    fontSize: 13,
+    marginBottom: 18,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     padding: 15,
-    borderRadius: 8,
+    borderRadius: 12,
     marginBottom: 15,
     fontSize: 16,
+    backgroundColor: colors.background,
+    color: colors.text,
   },
   button: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     padding: 15,
-    borderRadius: 8,
+    borderRadius: 12,
     alignItems: "center",
     marginTop: 10,
   },
@@ -189,11 +240,11 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: "#ddd",
+    backgroundColor: colors.border,
   },
   dividerText: {
     marginHorizontal: 12,
-    color: "#999",
+    color: colors.muted,
     fontSize: 14,
     fontWeight: "600",
   },
@@ -201,11 +252,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fff",
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     padding: 15,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   googleIcon: {
     fontSize: 20,
@@ -216,14 +267,14 @@ const styles = StyleSheet.create({
   googleButtonText: {
     fontSize: 16,
     fontWeight: "600",
-    color: "#333",
+    color: colors.text,
   },
   link: {
     marginTop: 20,
     alignItems: "center",
   },
   linkText: {
-    color: "#007AFF",
+    color: colors.primary,
     fontSize: 16,
   },
 });

@@ -12,6 +12,7 @@ import ChatStack from "./ChatStack";
 import ExchangesListScreen from "../screens/Exchanges/ExchangesListScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import { AuthContext } from "../context/AuthContext";
+import { colors } from "../theme";
 
 const Drawer = createDrawerNavigator();
 
@@ -40,6 +41,17 @@ export default function AppDrawer() {
     <Drawer.Navigator
       initialRouteName="Home"
       drawerContent={(props) => <CustomDrawerContent {...props} />}
+      screenOptions={{
+        headerStyle: styles.header,
+        headerTintColor: colors.text,
+        headerTitleStyle: styles.headerTitle,
+        drawerStyle: styles.drawer,
+        drawerActiveTintColor: colors.primary,
+        drawerActiveBackgroundColor: colors.softBlue,
+        drawerInactiveTintColor: colors.muted,
+        drawerLabelStyle: styles.drawerLabel,
+        sceneContainerStyle: { backgroundColor: colors.background },
+      }}
     >
       <Drawer.Screen name="Home" component={HomeStack} />
       <Drawer.Screen name="My Items" component={MyItemsStack} />
@@ -54,21 +66,41 @@ const styles = StyleSheet.create({
   drawerContainer: {
     flex: 1,
     justifyContent: "space-between",
+    backgroundColor: colors.surface,
   },
   drawerItems: {
     flex: 1,
   },
   logoutSection: {
     borderTopWidth: 1,
-    borderTopColor: "#ddd",
+    borderTopColor: colors.border,
     paddingVertical: 10,
   },
   logoutLabel: {
-    color: "#FF3B30",
+    color: colors.danger,
     fontWeight: "600",
     fontSize: 15,
   },
   logoutButton: {
     marginHorizontal: 10,
+  },
+  drawer: {
+    backgroundColor: colors.surface,
+    width: 280,
+  },
+  drawerLabel: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  header: {
+    backgroundColor: colors.surface,
+    elevation: 0,
+    shadowOpacity: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  headerTitle: {
+    color: colors.text,
+    fontWeight: "700",
   },
 });

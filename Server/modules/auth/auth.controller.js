@@ -75,6 +75,14 @@ const sendEmailOtpHandler = async (req, res, next) => {
         .json({ success: false, error: "Email is required." });
     }
 
+    const existingUser = await User.findOne({ email: email.trim().toLowerCase() });
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        error: "Email already exists.",
+      });
+    }
+
     const code = generateOTP();
     storeOTP(email, code);
     await sendEmailOTP(email, code);

@@ -4,10 +4,11 @@ import { getItem, setItem, deleteItem } from "../utils/storage";
 // Use 10.0.2.2 for Android Emulator, or your machine's local IP for physical device
 // For Web, we can use localhost if running on same machine
 import { Platform } from "react-native";
-const BASE_URL = Platform.OS === "web" ? "http://localhost:5000/api" : "http://10.0.2.2:5000/api";
+export const API_BASE_URL =
+  Platform.OS === "web" ? "http://localhost:5000/api" : "http://10.0.2.2:5000/api";
 
 const client = axios.create({
-  baseURL: BASE_URL,
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
@@ -46,7 +47,7 @@ client.interceptors.response.use(
           return Promise.reject(error);
         }
 
-        const { data } = await axios.post(`${BASE_URL}/auth/refresh`, {
+        const { data } = await axios.post(`${API_BASE_URL}/auth/refresh`, {
           refreshToken,
         });
 

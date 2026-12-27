@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useContext, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useContext,
+  useRef,
+  useCallback,
+} from "react";
 import {
   View,
   Text,
@@ -10,81 +16,106 @@ import {
   Platform,
 } from "react-native";
 import io from "socket.io-client";
-import * as SecureStore from "expo-secure-store";
-import client from "../../api/client";
+import client, { API_BASE_URL } from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
+import { colors } from "../../theme";
+import { getItem } from "../../utils/storage";
 
-// Replace with your machine's IP
-const SOCKET_URL = "http://10.0.2.2:5000";
+const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, "");
 
 export default function ChatScreen({ route, navigation }) {
   const { chatId, name } = route.params;
   const { user } = useContext(AuthContext);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
-  const socketRef = useRef(null);
   const flatListRef = useRef(null);
+
+  const addMessage = useCallback((message) => {
+    if (!message?._id) return;
+
+    setMessages((current) =>
+      current.some((existing) => existing._id === message._id)
+        ? current
+        : [message, ...current]
+    );
+  }, []);
+
+  const fetchMessages = useCallback(async () => {
+    try {
+      const { data } = await client.get(`/chats/${chatId}/messages`);
+      setMessages((current) => {
+        const messagesById = new Map();
+        [...data.messages, ...current].forEach((message) => {
+          messagesById.set(message._id, message);
+        });
+        return [...messagesById.values()].sort(
+          (left, right) =>
+            new Date(right.createdAt).getTime() -
+            new Date(left.createdAt).getTime()
+        );
+      });
+      await client.put(`/chats/${chatId}/seen`);
+    } catch (error) {
+      console.error("Error fetching messages:", error);
+    }
+  }, [chatId]);
 
   useEffect(() => {
     navigation.setOptions({ title: name });
-    setupSocket();
+    let isActive = true;
+    let socket;
+
+    const connectSocket = async () => {
+      try {
+        const token = await getItem("accessToken");
+        if (!token) {
+          console.error("Cannot connect to chat: access token is missing.");
+          return;
+        }
+        if (!isActive) return;
+
+        socket = io(SOCKET_URL, { auth: { token } });
+        socket.on("connect", () => {
+          socket.emit("join-chat", chatId);
+        });
+        socket.on("new-message", (data) => {
+          if (data.chatId === chatId && isActive) {
+            addMessage(data.message);
+          }
+        });
+        socket.on("connect_error", (error) => {
+          console.error("Chat connection failed:", error.message);
+        });
+        socket.on("error", (error) => {
+          console.error("Chat socket error:", error.message);
+        });
+      } catch (error) {
+        console.error("Failed to initialize chat connection:", error);
+      }
+    };
+
+    connectSocket();
     fetchMessages();
 
     return () => {
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-      }
+      isActive = false;
+      socket?.disconnect();
     };
-  }, []);
-
-  const setupSocket = async () => {
-    const token = await SecureStore.getItemAsync("accessToken");
-
-    socketRef.current = io(SOCKET_URL, {
-      auth: { token },
-      transports: ["websocket"],
-    });
-
-    socketRef.current.on("connect", () => {
-      console.log("Socket connected");
-      socketRef.current.emit("join-chat", chatId);
-    });
-
-    socketRef.current.on("new-message", (data) => {
-      if (data.chatId === chatId) {
-        setMessages((prev) => [data.message, ...prev]);
-      }
-    });
-
-    socketRef.current.on("messages-seen", (data) => {
-      if (data.chatId === chatId && data.seenBy !== user._id) {
-        // Mark locally as seen (visual update could be added here)
-      }
-    });
-  };
-
-  const fetchMessages = async () => {
-    try {
-      const { data } = await client.get(`/chats/${chatId}/messages`);
-      setMessages(data.messages);
-      // Mark as seen
-      client.put(`/chats/${chatId}/seen`);
-    } catch (error) {
-      console.log("Error fetching messages:", error);
-    }
-  };
+  }, [addMessage, chatId, fetchMessages, name, navigation]);
 
   const sendMessage = async () => {
-    if (!text.trim()) return;
+    const messageText = text.trim();
+    if (!messageText) return;
 
-    // Optimistic UI update (optional, but good for UX)
-    // socket.emit('send-message', { chatId, text }); // We can use socket or REST
-    // Using REST ensures persistence + socket broadcast from server
+    setText("");
     try {
-      await client.post(`/chats/${chatId}/messages`, { text });
-      setText("");
+      const { data } = await client.post(`/chats/${chatId}/messages`, {
+        text: messageText,
+      });
+      addMessage(data.message);
     } catch (error) {
-      console.log("Send failed:", error);
+      setText(messageText);
+      console.error("Send failed:", error);
     }
   };
 
@@ -120,7 +151,7 @@ export default function ChatScreen({ route, navigation }) {
         ref={flatListRef}
         data={messages}
         renderItem={renderItem}
-        keyExtractor={(item) => item._id || Math.random().toString()}
+        keyExtractor={(item) => item._id}
         inverted
         contentContainerStyle={styles.list}
       />
@@ -129,10 +160,17 @@ export default function ChatScreen({ route, navigation }) {
         <TextInput
           style={styles.input}
           placeholder="Type a message..."
+          placeholderTextColor={colors.muted}
           value={text}
           onChangeText={setText}
         />
-        <TouchableOpacity style={styles.sendBtn} onPress={sendMessage}>
+        <TouchableOpacity
+          style={[styles.sendBtn, !text.trim() && styles.sendBtnDisabled]}
+          onPress={sendMessage}
+          disabled={!text.trim()}
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
+        >
           <Text style={styles.sendText}>Send</Text>
         </TouchableOpacity>
       </View>
@@ -143,13 +181,13 @@ export default function ChatScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F2F2F7",
+    backgroundColor: colors.background,
   },
   list: {
-    padding: 10,
+    padding: 16,
   },
   msgContainer: {
-    marginBottom: 10,
+    marginBottom: 12,
     flexDirection: "row",
   },
   myMsgContainer: {
@@ -160,15 +198,18 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: "80%",
-    padding: 10,
-    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 18,
   },
   myBubble: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     borderBottomRightRadius: 2,
   },
   otherBubble: {
-    backgroundColor: "#E5E5EA",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderBottomLeftRadius: 2,
   },
   myText: {
@@ -176,7 +217,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   otherText: {
-    color: "#000",
+    color: colors.text,
     fontSize: 16,
   },
   time: {
@@ -188,31 +229,43 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.7)",
   },
   otherTime: {
-    color: "#888",
+    color: colors.muted,
   },
   inputContainer: {
     flexDirection: "row",
     padding: 10,
-    backgroundColor: "#fff",
+    backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: "#ddd",
+    borderTopColor: colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    alignItems: "center",
   },
   input: {
     flex: 1,
-    backgroundColor: "#f0f0f0",
-    borderRadius: 20,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 24,
     paddingHorizontal: 15,
     paddingVertical: 10,
     fontSize: 16,
     marginRight: 10,
+    color: colors.text,
   },
   sendBtn: {
     justifyContent: "center",
-    paddingHorizontal: 10,
+    paddingHorizontal: 17,
+    paddingVertical: 11,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+  },
+  sendBtnDisabled: {
+    opacity: 0.45,
   },
   sendText: {
-    color: "#007AFF",
-    fontWeight: "bold",
-    fontSize: 16,
+    color: colors.surface,
+    fontWeight: "800",
+    fontSize: 14,
   },
 });

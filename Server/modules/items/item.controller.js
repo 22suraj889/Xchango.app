@@ -1,6 +1,6 @@
 const Item = require("./item.model");
 const {
-  nearSphereQuery,
+  geoWithinQuery,
   buildFullAddress,
   geocodeAddress,
 } = require("../../utils/geo.util");
@@ -16,7 +16,10 @@ const getItems = async (req, res, next) => {
     const { lat, lng, maxDistance, excludeOwner } = req.query;
 
     // Build query filter
-    let filter = { status: "AVAILABLE" };
+    let filter = {
+      status: "AVAILABLE",
+      isForExchange: { $ne: false },
+    };
 
     // Exclude a specific owner's items (so users don't see their own)
     if (excludeOwner) {
@@ -25,7 +28,7 @@ const getItems = async (req, res, next) => {
 
     // Distance filter (if lat, lng, maxDistance are all provided)
     if (lat && lng && maxDistance) {
-      const geoFilter = nearSphereQuery(
+      const geoFilter = geoWithinQuery(
         "location",
         lng,
         lat,
@@ -68,7 +71,10 @@ const getMyItems = async (req, res, next) => {
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 50));
     const skip = (page - 1) * limit;
 
-    const filter = { owner: req.user.userId };
+    const filter = {
+      owner: req.user.userId,
+      status: { $ne: "EXCHANGED" },
+    };
 
     const [items, total] = await Promise.all([
       Item.find(filter)
@@ -136,6 +142,7 @@ const createItem = async (req, res, next) => {
       city,
       state,
       pincode,
+      isForExchange,
     } = req.body;
 
     // ── Validation ──────────────────────────────────────────
@@ -211,6 +218,7 @@ const createItem = async (req, res, next) => {
       address: fullAddress,
       location: locationData,
       owner: req.user.userId,
+      isForExchange: isForExchange !== false,
     });
 
     await item.save();
@@ -263,6 +271,7 @@ const updateItem = async (req, res, next) => {
       "pincode",
       "address",
       "location",
+      "isForExchange",
     ];
     const updates = {};
 

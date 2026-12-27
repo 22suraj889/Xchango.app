@@ -10,6 +10,7 @@ import {
 import client from "../../api/client";
 import { useContext } from "react";
 import { AuthContext } from "../../context/AuthContext";
+import { colors } from "../../theme";
 
 export default function ChatListScreen({ navigation }) {
   const [chats, setChats] = useState([]);
@@ -52,7 +53,7 @@ export default function ChatListScreen({ navigation }) {
       >
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>
-            {otherParticipant?.username?.charAt(0).toUpperCase()}
+            {otherParticipant?.username?.charAt(0).toUpperCase() || "?"}
           </Text>
         </View>
         <View style={styles.info}>
@@ -83,16 +84,29 @@ export default function ChatListScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Messages</Text>
+        <Text style={styles.headerSubtitle}>
+          Stay in touch with your exchange partners.
+        </Text>
+      </View>
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 20 }} />
+        <ActivityIndicator style={{ marginTop: 20 }} color={colors.primary} />
       ) : (
         <FlatList
           data={chats}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
           ListEmptyComponent={
-            <Text style={styles.emptyText}>No active chats.</Text>
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyIcon}>✉</Text>
+              <Text style={styles.emptyTitle}>No chats yet</Text>
+              <Text style={styles.emptyText}>
+                Once an exchange is accepted, you can message the other member here.
+              </Text>
+            </View>
           }
+          contentContainerStyle={chats.length === 0 ? styles.emptyList : styles.list}
         />
       )}
     </View>
@@ -102,20 +116,44 @@ export default function ChatListScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
+    backgroundColor: colors.background,
+  },
+  header: {
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 8,
+  },
+  headerTitle: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: "800",
+  },
+  headerSubtitle: {
+    color: colors.muted,
+    fontSize: 13,
+    marginTop: 4,
   },
   card: {
     flexDirection: "row",
-    padding: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    padding: 16,
+    marginHorizontal: 14,
+    marginTop: 10,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: "center",
+    shadowColor: colors.text,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
   avatar: {
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 15,
@@ -123,7 +161,7 @@ const styles = StyleSheet.create({
   avatarText: {
     color: "#fff",
     fontSize: 20,
-    fontWeight: "bold",
+    fontWeight: "800",
   },
   info: {
     flex: 1,
@@ -139,7 +177,7 @@ const styles = StyleSheet.create({
   },
   time: {
     fontSize: 12,
-    color: "#888",
+    color: colors.muted,
   },
   bottomRow: {
     flexDirection: "row",
@@ -148,11 +186,11 @@ const styles = StyleSheet.create({
   },
   lastMsg: {
     fontSize: 14,
-    color: "#666",
+    color: colors.muted,
     flex: 1,
   },
   badge: {
-    backgroundColor: "#28a745",
+    backgroundColor: colors.accent,
     borderRadius: 10,
     minWidth: 20,
     height: 20,
@@ -168,7 +206,34 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     textAlign: "center",
-    marginTop: 50,
-    color: "#888",
+    color: colors.muted,
+    lineHeight: 21,
+  },
+  list: {
+    paddingBottom: 20,
+    width: "100%",
+    maxWidth: 800,
+    alignSelf: "center",
+  },
+  emptyList: {
+    flexGrow: 1,
+    justifyContent: "center",
+  },
+  emptyContainer: {
+    alignItems: "center",
+    padding: 32,
+    maxWidth: 420,
+    alignSelf: "center",
+  },
+  emptyIcon: {
+    color: colors.primary,
+    fontSize: 40,
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: "800",
+    marginBottom: 8,
   },
 });

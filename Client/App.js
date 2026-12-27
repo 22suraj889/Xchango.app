@@ -7,6 +7,7 @@ import AuthStack from "./src/navigation/AuthStack";
 import AppDrawer from "./src/navigation/AppDrawer";
 import CompleteProfileScreen from "./src/screens/Auth/CompleteProfileScreen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { colors } from "./src/theme";
 
 const AppNav = () => {
   const { isLoading, user, needsProfileCompletion } = useContext(AuthContext);
@@ -14,7 +15,7 @@ const AppNav = () => {
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color="#007AFF" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }

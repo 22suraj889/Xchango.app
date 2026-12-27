@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Dimensions,
 } from "react-native";
+import { colors } from "../theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -40,6 +41,14 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
 
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 50 }).current;
 
+  const scrollToImage = (index) => {
+    setActiveIndex(index);
+    flatListRef.current?.scrollToOffset({
+      offset: index * carouselWidth,
+      animated: true,
+    });
+  };
+
   return (
     <View style={{ width: carouselWidth, height }}>
       <FlatList
@@ -58,7 +67,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
               width: carouselWidth,
               height,
               resizeMode: "contain",
-              backgroundColor: "#f0f0f0",
+              backgroundColor: colors.background,
             }}
           />
         )}
@@ -68,15 +77,46 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
       {validImages.length > 1 && (
         <View style={styles.dotsContainer}>
           {validImages.map((_, idx) => (
-            <View
+            <TouchableOpacity
               key={idx}
-              style={[
-                styles.dot,
-                idx === activeIndex ? styles.dotActive : styles.dotInactive,
-              ]}
-            />
+              onPress={() => scrollToImage(idx)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Show image ${idx + 1}`}
+              accessibilityState={{ selected: idx === activeIndex }}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  idx === activeIndex ? styles.dotActive : styles.dotInactive,
+                ]}
+              />
+            </TouchableOpacity>
           ))}
         </View>
+      )}
+
+      {validImages.length > 1 && (
+        <>
+          <TouchableOpacity
+            style={[styles.navigationButton, styles.previousButton]}
+            onPress={() =>
+              scrollToImage((activeIndex - 1 + validImages.length) % validImages.length)
+            }
+            accessibilityRole="button"
+            accessibilityLabel="Previous image"
+          >
+            <Text style={styles.navigationText}>‹</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.navigationButton, styles.nextButton]}
+            onPress={() => scrollToImage((activeIndex + 1) % validImages.length)}
+            accessibilityRole="button"
+            accessibilityLabel="Next image"
+          >
+            <Text style={styles.navigationText}>›</Text>
+          </TouchableOpacity>
+        </>
       )}
 
       {/* Counter badge */}
@@ -93,12 +133,12 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
 
 const styles = StyleSheet.create({
   placeholder: {
-    backgroundColor: "#e0e0e0",
+    backgroundColor: colors.border,
     justifyContent: "center",
     alignItems: "center",
   },
   placeholderText: {
-    color: "#999",
+    color: colors.muted,
     fontSize: 16,
   },
   dotsContainer: {
@@ -117,7 +157,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dotActive: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     width: 10,
     height: 10,
     borderRadius: 5,
@@ -126,6 +166,29 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.7)",
     borderWidth: 1,
     borderColor: "rgba(0,0,0,0.15)",
+  },
+  navigationButton: {
+    position: "absolute",
+    top: "50%",
+    width: 40,
+    height: 40,
+    marginTop: -20,
+    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  previousButton: {
+    left: 12,
+  },
+  nextButton: {
+    right: 12,
+  },
+  navigationText: {
+    color: "#fff",
+    fontSize: 30,
+    lineHeight: 34,
+    textAlign: "center",
   },
   counterBadge: {
     position: "absolute",

@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Button,
   Alert,
   Modal,
   FlatList,
@@ -14,6 +13,7 @@ import {
 import client from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
+import { colors } from "../../theme";
 
 export default function ItemDetailsScreen({ route, navigation }) {
   const { itemId } = route.params;
@@ -75,20 +75,39 @@ export default function ItemDetailsScreen({ route, navigation }) {
       <ImageCarousel images={item.images || []} height={320} />
 
       <View style={styles.info}>
-        <Text style={styles.title}>{item.name}</Text>
-        <Text style={styles.price}>Worth: ${item.worth}</Text>
-        <Text style={styles.owner}>Posted by: {item.owner.username}</Text>
-        <Text style={styles.description}>{item.description}</Text>
-        <Text style={styles.address}>Location: {item.address}</Text>
+        <View style={styles.titleRow}>
+          <View style={styles.titleColumn}>
+            <Text style={styles.eyebrow}>AVAILABLE TO EXCHANGE</Text>
+            <Text style={styles.title}>{item.name}</Text>
+            <Text style={styles.owner}>Listed by {item.owner.username}</Text>
+          </View>
+          <View style={styles.priceBadge}>
+            <Text style={styles.priceLabel}>Worth</Text>
+            <Text style={styles.price}>₹{item.worth}</Text>
+          </View>
+        </View>
+
+        <View style={styles.detailSection}>
+          <Text style={styles.sectionTitle}>About this item</Text>
+          <Text style={styles.description}>{item.description || "No description provided."}</Text>
+        </View>
+        <View style={styles.locationCard}>
+          <Text style={styles.locationIcon}>⌖</Text>
+          <View style={styles.locationText}>
+            <Text style={styles.sectionTitle}>Pickup location</Text>
+            <Text style={styles.address}>{item.address || "Location not available"}</Text>
+          </View>
+        </View>
 
         {user._id !== item.owner._id && (
-          <View style={styles.btnContainer}>
-            <Button
-              title="Request Exchange"
-              onPress={() => setModalVisible(true)}
-              color="#007AFF"
-            />
-          </View>
+          <TouchableOpacity
+            style={styles.requestButton}
+            onPress={() => setModalVisible(true)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.requestButtonText}>Request exchange</Text>
+            <Text style={styles.requestButtonArrow}>→</Text>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -98,9 +117,10 @@ export default function ItemDetailsScreen({ route, navigation }) {
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalContainer}>
-          <Text style={styles.modalTitle}>Select Item to Offer</Text>
+          <Text style={styles.modalEyebrow}>MAKE AN OFFER</Text>
+          <Text style={styles.modalTitle}>Choose an item to trade</Text>
           {myItems.length === 0 ? (
-            <Text style={{ textAlign: "center", marginTop: 20 }}>
+            <Text style={styles.emptyOffer}>
               You have no items to trade. Add items first!
             </Text>
           ) : (
@@ -118,11 +138,12 @@ export default function ItemDetailsScreen({ route, navigation }) {
               )}
             />
           )}
-          <Button
-            title="Cancel"
-            color="red"
+          <TouchableOpacity
+            style={styles.cancelButton}
             onPress={() => setModalVisible(false)}
-          />
+          >
+            <Text style={styles.cancelButtonText}>Cancel</Text>
+          </TouchableOpacity>
         </View>
       </Modal>
     </ScrollView>
@@ -132,60 +153,169 @@ export default function ItemDetailsScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
+    backgroundColor: colors.background,
   },
   info: {
     padding: 20,
+    maxWidth: 900,
+    width: "100%",
+    alignSelf: "center",
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 24,
+  },
+  titleColumn: {
+    flex: 1,
+    marginRight: 12,
+  },
+  eyebrow: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
+    marginBottom: 7,
   },
   title: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "bold",
-    marginBottom: 5,
+    marginBottom: 6,
+    color: colors.text,
   },
   price: {
     fontSize: 18,
-    color: "#28a745",
-    fontWeight: "bold",
-    marginBottom: 10,
+    color: colors.success,
+    fontWeight: "800",
+  },
+  priceBadge: {
+    backgroundColor: "#E9F7F2",
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignItems: "flex-end",
+  },
+  priceLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    marginBottom: 2,
   },
   owner: {
-    fontSize: 16,
-    color: "#666",
-    marginBottom: 15,
-    fontStyle: "italic",
+    fontSize: 14,
+    color: colors.muted,
+  },
+  detailSection: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 14,
   },
   description: {
     fontSize: 16,
-    lineHeight: 24,
-    marginBottom: 20,
+    lineHeight: 25,
+    color: colors.text,
+    marginTop: 8,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  locationCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 18,
+  },
+  locationIcon: {
+    color: colors.primary,
+    fontSize: 24,
+    marginRight: 12,
+  },
+  locationText: {
+    flex: 1,
   },
   address: {
     fontSize: 14,
-    color: "#888",
-    marginBottom: 30,
+    color: colors.muted,
+    lineHeight: 21,
+    marginTop: 5,
   },
-  btnContainer: {
-    marginTop: 10,
+  requestButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  requestButtonText: {
+    color: colors.surface,
+    fontWeight: "800",
+    fontSize: 15,
+  },
+  requestButtonArrow: {
+    color: colors.surface,
+    fontSize: 20,
+    marginLeft: 10,
   },
   modalContainer: {
     flex: 1,
     padding: 20,
     marginTop: 50,
+    backgroundColor: colors.background,
   },
-  modalTitle: {
-    fontSize: 22,
-    fontWeight: "bold",
-    marginBottom: 20,
+  modalEyebrow: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
     textAlign: "center",
   },
+  modalTitle: {
+    fontSize: 23,
+    fontWeight: "800",
+    marginBottom: 20,
+    marginTop: 5,
+    textAlign: "center",
+    color: colors.text,
+  },
+  emptyOffer: {
+    textAlign: "center",
+    marginTop: 20,
+    color: colors.muted,
+    lineHeight: 22,
+  },
   offerCard: {
-    padding: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 10,
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "center",
   },
   offerName: {
-    fontSize: 18,
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.text,
+  },
+  cancelButton: {
+    alignItems: "center",
+    padding: 14,
+    marginTop: 12,
+  },
+  cancelButtonText: {
+    color: colors.danger,
+    fontWeight: "700",
   },
 });

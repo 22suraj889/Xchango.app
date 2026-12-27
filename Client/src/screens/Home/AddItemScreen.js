@@ -11,10 +11,13 @@ import {
   Alert,
   Platform,
   KeyboardAvoidingView,
+  Switch,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import SuccessModal from "../../components/SuccessModal";
+import { colors } from "../../theme";
 
 const MAX_IMAGES = 5;
 
@@ -32,9 +35,11 @@ export default function AddItemScreen({ navigation }) {
   const [state, setState] = useState(user?.state || "");
   const [pincode, setPincode] = useState(user?.pincode || "");
   const [phone, setPhone] = useState(user?.phone || "");
+  const [isForExchange, setIsForExchange] = useState(true);
 
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [successVisible, setSuccessVisible] = useState(false);
 
   // ─── Image Picker ────────────────────────────────────────
   const pickImages = async () => {
@@ -108,14 +113,13 @@ export default function AddItemScreen({ navigation }) {
         city: city.trim(),
         state: state.trim(),
         pincode: pincode.trim(),
+        isForExchange,
       };
 
       const { data } = await client.post("/items", payload);
 
       if (data.success) {
-        Alert.alert("Success", "Your item has been listed!", [
-          { text: "OK", onPress: () => navigation.navigate("Feed") },
-        ]);
+        setSuccessVisible(true);
       }
     } catch (error) {
       const msg =
@@ -124,6 +128,11 @@ export default function AddItemScreen({ navigation }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSuccessContinue = () => {
+    setSuccessVisible(false);
+    navigation.getParent()?.navigate("My Items");
   };
 
   // ─── Render Helpers ──────────────────────────────────────
@@ -303,6 +312,23 @@ export default function AddItemScreen({ navigation }) {
           })}
         </View>
 
+        <View style={styles.section}>
+          <View style={styles.exchangeToggle}>
+            <View style={styles.exchangeToggleCopy}>
+              <Text style={styles.sectionTitle}>Available for exchange</Text>
+              <Text style={styles.sectionHint}>
+                Turn this off to hide the item from exchange search.
+              </Text>
+            </View>
+            <Switch
+              value={isForExchange}
+              onValueChange={setIsForExchange}
+              trackColor={{ false: colors.border, true: colors.primary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+        </View>
+
         {/* ─── Submit ─────────────────────────────────────── */}
         <TouchableOpacity
           style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
@@ -319,6 +345,13 @@ export default function AddItemScreen({ navigation }) {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      <SuccessModal
+        visible={successVisible}
+        title="Item added!"
+        message="Your item is live. Opening your item list..."
+        actionLabel="View my items"
+        onContinue={handleSuccessContinue}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -327,13 +360,16 @@ export default function AddItemScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f0f2f5",
+    backgroundColor: colors.background,
   },
   scrollContent: {
     paddingBottom: 30,
+    width: "100%",
+    maxWidth: 820,
+    alignSelf: "center",
   },
   headerSection: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 28,
     paddingTop: 20,
@@ -349,12 +385,12 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.8)",
   },
   section: {
-    backgroundColor: "#fff",
+    backgroundColor: colors.surface,
     marginHorizontal: 16,
     marginTop: 16,
     borderRadius: 14,
     padding: 18,
-    shadowColor: "#000",
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
     shadowRadius: 4,
@@ -363,13 +399,22 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 17,
     fontWeight: "700",
-    color: "#1a1a1a",
+    color: colors.text,
     marginBottom: 4,
   },
   sectionHint: {
     fontSize: 13,
-    color: "#888",
+    color: colors.muted,
     marginBottom: 12,
+  },
+  exchangeToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  exchangeToggleCopy: {
+    flex: 1,
   },
   fieldGroup: {
     marginTop: 12,
@@ -377,32 +422,32 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#333",
+    color: colors.text,
     marginBottom: 6,
   },
   required: {
-    color: "#FF3B30",
+    color: colors.danger,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: colors.border,
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    color: "#222",
-    backgroundColor: "#fafafa",
+    color: colors.text,
+    backgroundColor: colors.surface,
   },
   multilineInput: {
     minHeight: 100,
     textAlignVertical: "top",
   },
   inputError: {
-    borderColor: "#FF3B30",
+    borderColor: colors.danger,
     backgroundColor: "#fff5f5",
   },
   errorText: {
-    color: "#FF3B30",
+    color: colors.danger,
     fontSize: 12,
     marginTop: 4,
     marginLeft: 2,
@@ -451,33 +496,33 @@ const styles = StyleSheet.create({
     height: 100,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: "#007AFF",
+    borderColor: colors.primary,
     borderStyle: "dashed",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f0f7ff",
+    backgroundColor: colors.softBlue,
   },
   addImageIcon: {
     fontSize: 28,
-    color: "#007AFF",
+    color: colors.primary,
     fontWeight: "300",
   },
   addImageLabel: {
     fontSize: 11,
-    color: "#007AFF",
+    color: colors.primary,
     marginTop: 2,
     fontWeight: "600",
   },
 
   // ── Submit button ──
   submitBtn: {
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     marginHorizontal: 16,
     marginTop: 24,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: "center",
-    shadowColor: "#007AFF",
+    shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,

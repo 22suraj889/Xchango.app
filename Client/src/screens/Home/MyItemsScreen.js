@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import client from "../../api/client";
 import ImageCarousel from "../../components/ImageCarousel";
+import { colors } from "../../theme";
 
 export default function MyItemsScreen({ navigation }) {
   const [items, setItems] = useState([]);
@@ -82,13 +83,13 @@ export default function MyItemsScreen({ navigation }) {
   const statusColor = (status) => {
     switch (status) {
       case "AVAILABLE":
-        return "#28a745";
+        return colors.success;
       case "PENDING":
-        return "#ffc107";
+        return "#C58A10";
       case "EXCHANGED":
-        return "#6c757d";
+        return colors.muted;
       default:
-        return "#888";
+        return colors.muted;
     }
   };
 
@@ -103,13 +104,26 @@ export default function MyItemsScreen({ navigation }) {
           <View
             style={[
               styles.statusBadge,
-              { backgroundColor: statusColor(item.status) + "20" },
+              {
+                backgroundColor:
+                  (item.isForExchange === false
+                    ? colors.muted
+                    : statusColor(item.status)) + "20",
+              },
             ]}
           >
             <Text
-              style={[styles.statusText, { color: statusColor(item.status) }]}
+              style={[
+                styles.statusText,
+                {
+                  color:
+                    item.isForExchange === false
+                      ? colors.muted
+                      : statusColor(item.status),
+                },
+              ]}
             >
-              {item.status}
+              {item.isForExchange === false ? "NOT FOR EXCHANGE" : item.status}
             </Text>
           </View>
         </View>
@@ -165,9 +179,21 @@ export default function MyItemsScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
+      <View style={styles.pageHeader}>
+        <View>
+          <Text style={styles.pageTitle}>My items</Text>
+          <Text style={styles.pageSubtitle}>Manage the things you have listed.</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.addBtn}
+          onPress={() => navigation.navigate("Home", { screen: "AddItem" })}
+        >
+          <Text style={styles.addBtnText}>+ Add item</Text>
+        </TouchableOpacity>
+      </View>
       {loading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
+          <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Loading your items...</Text>
         </View>
       ) : (
@@ -190,7 +216,7 @@ export default function MyItemsScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f0f2f5",
+    backgroundColor: colors.background,
   },
   loadingContainer: {
     flex: 1,
@@ -199,22 +225,47 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: "#888",
+    color: colors.muted,
     fontSize: 15,
   },
   list: {
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingBottom: 20,
+    width: "100%",
+    maxWidth: 1040,
+    alignSelf: "center",
   },
   emptyList: {
     flex: 1,
   },
+  pageHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 8,
+    width: "100%",
+    maxWidth: 1040,
+    alignSelf: "center",
+  },
+  pageTitle: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: "800",
+  },
+  pageSubtitle: {
+    color: colors.muted,
+    fontSize: 13,
+    marginTop: 4,
+  },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 18,
     marginBottom: 14,
     overflow: "hidden",
     elevation: 3,
-    shadowColor: "#000",
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -231,7 +282,7 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 17,
     fontWeight: "700",
-    color: "#1a1a1a",
+    color: colors.text,
     flex: 1,
     marginRight: 8,
   },
@@ -247,18 +298,18 @@ const styles = StyleSheet.create({
   },
   description: {
     fontSize: 14,
-    color: "#555",
+    color: colors.muted,
     marginBottom: 6,
     lineHeight: 20,
   },
   address: {
     fontSize: 13,
-    color: "#777",
+    color: colors.muted,
     marginBottom: 4,
   },
   date: {
     fontSize: 12,
-    color: "#aaa",
+    color: colors.muted,
     marginBottom: 10,
   },
   actions: {
@@ -267,29 +318,29 @@ const styles = StyleSheet.create({
   },
   editBtn: {
     flex: 1,
-    backgroundColor: "#007AFF",
+    backgroundColor: colors.primary,
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
   editBtnText: {
-    color: "#fff",
+    color: colors.surface,
     fontWeight: "700",
     fontSize: 15,
   },
   deleteBtn: {
     flex: 1,
-    backgroundColor: "#fff",
+    backgroundColor: colors.surface,
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
-    borderColor: "#FF3B30",
+    borderColor: colors.danger,
   },
   deleteBtnText: {
-    color: "#FF3B30",
+    color: colors.danger,
     fontWeight: "700",
     fontSize: 15,
   },
@@ -306,23 +357,23 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: "700",
-    color: "#333",
+    color: colors.text,
     marginBottom: 6,
   },
   emptySubtitle: {
     fontSize: 14,
-    color: "#888",
+    color: colors.muted,
     textAlign: "center",
     marginBottom: 20,
   },
   addBtn: {
-    backgroundColor: "#007AFF",
-    paddingHorizontal: 24,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   addBtnText: {
-    color: "#fff",
+    color: colors.surface,
     fontWeight: "700",
     fontSize: 15,
   },

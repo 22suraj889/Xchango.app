@@ -162,19 +162,6 @@ const sendPhoneUpdateOtp = async (req, res, next) => {
       });
     }
 
-    // Check if phone is already in use
-    const existing = await User.findOne({
-      phone: newPhone,
-      _id: { $ne: req.user.userId },
-    });
-
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        error: "Phone number already in use.",
-      });
-    }
-
     const code = generateOTP();
     storeOTP(newPhone, code);
     await sendOTP(newPhone, code);
@@ -327,19 +314,6 @@ const completeProfile = async (req, res, next) => {
         return res.status(400).json({
           success: false,
           error: "Phone number mismatch with verification token.",
-        });
-      }
-
-      // Check uniqueness
-      const existingPhone = await User.findOne({
-        phone,
-        _id: { $ne: req.user.userId },
-      });
-
-      if (existingPhone) {
-        return res.status(409).json({
-          success: false,
-          error: "Phone number already in use by another account.",
         });
       }
 
