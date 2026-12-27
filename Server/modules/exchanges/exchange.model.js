@@ -17,6 +17,14 @@ const exchangeSchema = new mongoose.Schema(
       ref: "Item",
       required: true,
     },
+    requestedItemName: {
+      type: String,
+      default: "",
+    },
+    offeredItemName: {
+      type: String,
+      default: "",
+    },
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

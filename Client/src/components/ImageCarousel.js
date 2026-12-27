@@ -6,28 +6,27 @@ import {
   TouchableOpacity,
   Text,
   StyleSheet,
-  Dimensions,
 } from "react-native";
 import { colors } from "../theme";
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 /**
  * Reusable image carousel with dots indicator.
  * Props:
  *   images  — array of image URIs
  *   height  — carousel height (default 250)
- *   width   — carousel width  (default screen width)
+ *   width   — optional fixed carousel width
  */
 export default function ImageCarousel({ images = [], height = 250, width }) {
-  const carouselWidth = width || SCREEN_WIDTH;
+  const [containerWidth, setContainerWidth] = useState(0);
+  const carouselWidth = width || containerWidth;
+  const carouselStyleWidth = width || "100%";
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef(null);
 
   const validImages = images.filter(Boolean);
   if (validImages.length === 0) {
     return (
-      <View style={[styles.placeholder, { height, width: carouselWidth }]}>
+      <View style={[styles.placeholder, { height, width: carouselStyleWidth }]}>
         <Text style={styles.placeholderText}>No Image</Text>
       </View>
     );
@@ -50,31 +49,40 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
   };
 
   return (
-    <View style={{ width: carouselWidth, height }}>
-      <FlatList
-        ref={flatListRef}
-        data={validImages}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        keyExtractor={(_, i) => i.toString()}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
-        renderItem={({ item: uri }) => (
-          <Image
-            source={{ uri }}
-            style={{
-              width: carouselWidth,
-              height,
-              resizeMode: "contain",
-              backgroundColor: colors.background,
-            }}
-          />
-        )}
-      />
+    <View
+      style={{ width: carouselStyleWidth, height }}
+      onLayout={({ nativeEvent }) => {
+        if (!width && nativeEvent.layout.width !== containerWidth) {
+          setContainerWidth(nativeEvent.layout.width);
+        }
+      }}
+    >
+      {carouselWidth > 0 && (
+        <FlatList
+          ref={flatListRef}
+          data={validImages}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={(_, i) => i.toString()}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={viewabilityConfig}
+          renderItem={({ item: uri }) => (
+            <Image
+              source={{ uri }}
+              style={{
+                width: carouselWidth,
+                height,
+                resizeMode: "contain",
+                backgroundColor: colors.background,
+              }}
+            />
+          )}
+        />
+      )}
 
       {/* Dot indicators — only show when > 1 image */}
-      {validImages.length > 1 && (
+      {carouselWidth > 0 && validImages.length > 1 && (
         <View style={styles.dotsContainer}>
           {validImages.map((_, idx) => (
             <TouchableOpacity
@@ -96,7 +104,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
         </View>
       )}
 
-      {validImages.length > 1 && (
+      {carouselWidth > 0 && validImages.length > 1 && (
         <>
           <TouchableOpacity
             style={[styles.navigationButton, styles.previousButton]}
@@ -120,7 +128,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
       )}
 
       {/* Counter badge */}
-      {validImages.length > 1 && (
+      {carouselWidth > 0 && validImages.length > 1 && (
         <View style={styles.counterBadge}>
           <Text style={styles.counterText}>
             {activeIndex + 1}/{validImages.length}

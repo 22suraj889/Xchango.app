@@ -72,6 +72,8 @@ const createRequest = async (req, res, next) => {
       requester: req.user.userId,
       requestedItem: requestedItemId,
       offeredItem: offeredItemId,
+      requestedItemName: requestedItem.name,
+      offeredItemName: offeredItem.name,
       owner: requestedItem.owner,
     });
 
@@ -147,15 +149,29 @@ const acceptRequest = async (req, res, next) => {
       });
     }
 
+    const [requestedItem, offeredItem] = await Promise.all([
+      Item.findById(exchange.requestedItem),
+      Item.findById(exchange.offeredItem),
+    ]);
+    if (!requestedItem || !offeredItem) {
+      return res.status(400).json({
+        success: false,
+        error: "One or both items are no longer available.",
+      });
+    }
+
+    exchange.requestedItemName =
+      exchange.requestedItemName || requestedItem.name;
+    exchange.offeredItemName = exchange.offeredItemName || offeredItem.name;
+
     // Update exchange status
     exchange.status = "ACCEPTED";
     await exchange.save();
 
-    // Mark items as EXCHANGED
-    await Promise.all([
-      Item.findByIdAndUpdate(exchange.requestedItem, { status: "EXCHANGED" }),
-      Item.findByIdAndUpdate(exchange.offeredItem, { status: "EXCHANGED" }),
-    ]);
+    // Exchanged listings are no longer available to either user or in search.
+    await Item.deleteMany({
+      _id: { $in: [exchange.requestedItem, exchange.offeredItem] },
+    });
 
     // Create a chat between the two users
     const chat = new Chat({

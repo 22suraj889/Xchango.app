@@ -27,6 +27,7 @@ export default function AddItemScreen({ navigation }) {
   // ─── Form State ──────────────────────────────────────────
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [worth, setWorth] = useState("0");
   const [images, setImages] = useState([]); // Array of base64 data URIs
   const [houseNumber, setHouseNumber] = useState(user?.houseNumber || "");
   const [building, setBuilding] = useState(user?.building || "");
@@ -87,6 +88,13 @@ export default function AddItemScreen({ navigation }) {
   const validate = () => {
     const newErrors = {};
     if (!name.trim()) newErrors.name = "Item name is required";
+    if (
+      !worth.trim() ||
+      !Number.isFinite(Number(worth)) ||
+      Number(worth) < 0
+    ) {
+      newErrors.worth = "Enter a valid item worth in rupees";
+    }
     if (images.length === 0) newErrors.images = "At least one photo is required";
     if (!city.trim()) newErrors.city = "City is required";
     if (!state.trim()) newErrors.state = "State is required";
@@ -105,6 +113,7 @@ export default function AddItemScreen({ navigation }) {
       const payload = {
         name: name.trim(),
         description: description.trim(),
+        worth: Number(worth),
         images,
         phone: phone.trim(),
         houseNumber: houseNumber.trim(),
@@ -209,6 +218,10 @@ export default function AddItemScreen({ navigation }) {
             numberOfLines: 4,
             placeholder: "Describe your item — condition, features, etc.",
             maxLength: 2000,
+          })}
+          {renderInput("Worth (₹)", worth, setWorth, "worth", {
+            keyboardType: "decimal-pad",
+            placeholder: "e.g. 5000",
           })}
         </View>
 
