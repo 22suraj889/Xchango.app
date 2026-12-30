@@ -16,7 +16,8 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(cors({ origin: origins }));
+app.use(cors({ origin: origins, credentials: true }));
+app.use("/api", require("./utils/webSession").identifyClient);
 
 // Only item writes carry large base64 image arrays.
 const parseUpload = express.json({ limit: "30mb" });

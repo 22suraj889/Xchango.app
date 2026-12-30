@@ -53,3 +53,11 @@ Login and signup hardcoded the public ID separately and relied on native alerts 
 Long provider names exceeded the username limit. Bound the generated stem and leave room for a random suffix. Never use the email address to link a different Google subject. Run google-auth.test.js for long and absent names, matching subject and conflicting email.
 
 A stored phone number alone was treated as verified, while address-only profile recovery resubmitted a verified phone without proof. Require explicit verification on Google accounts, omit unchanged verified phone fields from address-only submissions and allow exit during setup. Run google-browser.cjs with a configured local web client to verify simulated consent, denial, OTP completion, reload, sign-out, conflict, return and address-only recovery.
+
+## 2026-12-30 — XC-002 mobile and browser sessions
+
+Android WebSockets add Origin, so classifying every Origin as a browser rejected native chat. Preserve the native client header through upgrades, require its explicit token and ignore cookies. Run native-session.cjs and web-session.test.js. A marked Android connection must authenticate with a token, and a cookie alone must fail.
+
+Native logout could revoke an old refresh token while a replacement was being returned. Invalidate local state immediately and revoke late credentials without reading another account's saved token. In native-session.cjs delay the refresh response until logout. Expect no request replay, no saved credentials and no remaining refresh digest for the test session.
+
+Browser tokens were readable from sessionStorage. Keep both in HttpOnly cookies, require trusted origins and a web header for mutations, and coordinate rotations across tabs. In session-browser.cjs expect legacy token cleanup, one rotation for two tabs, sign-out in both tabs and an independent device still able to refresh.

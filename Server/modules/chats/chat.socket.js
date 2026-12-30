@@ -1,5 +1,19 @@
 const { verifyAccessToken } = require("../../config/jwt");
 const { Chat, Message } = require("./chat.model");
+const { origins, allowsOrigin } = require("../../config/env");
+const { accessCookie } = require("../../utils/webSession");
+
+// Android supplies its own Origin. The native marker selects token-only
+// authentication and never grants access to ambient browser credentials.
+function socketClient(headers) {
+  if (headers["x-xchango-client"] === "native" || headers.origin === undefined) return "native";
+  return allowsOrigin(headers.origin) ? "web" : null;
+}
+
+const socketOptions = {
+  allowRequest: (req, done) => done(null, Boolean(socketClient(req.headers))),
+  cors: { origin: origins, credentials: true, methods: ["GET", "POST"] },
+};
 
 /**
  * Initialize Socket.IO chat handlers.
@@ -10,7 +24,10 @@ const validId = value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(val
 const initChatSocket = (io) => {
   // Authenticate socket connections using access token
   io.use((socket, next) => {
-    const token = socket.handshake.auth?.token;
+    const headers = socket.handshake.headers || {};
+    const client = socketClient(headers);
+    if (!client) return next(new Error("Origin not allowed"));
+    const token = client === "web" ? accessCookie(headers) : socket.handshake.auth?.token;
 
     if (!token) {
       return next(new Error("Authentication required"));
@@ -139,4 +156,4 @@ const initChatSocket = (io) => {
   });
 };
 
-module.exports = { initChatSocket };
+module.exports = { initChatSocket, socketOptions };

@@ -23,6 +23,7 @@ import { AuthContext } from "../../context/AuthContext";
 import { colors } from "../../theme";
 import { getItem } from "../../utils/storage";
 
+const web = Platform.OS === "web";
 const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, "");
 
 export default function ChatScreen({ route }) {
@@ -95,6 +96,7 @@ function Conversation({ chatId }) {
           if (!data.pagination.hasMore || reachedHistory) break;
         }
         if (active() && newest) lastSync.current = newest;
+        return active();
       } catch (error) {
         if (active()) console.error("Error syncing chat");
       }
@@ -104,11 +106,17 @@ function Conversation({ chatId }) {
       // Load even when the socket is unavailable. Axios also refreshes expired
       // credentials before the first socket handshake.
       await fetchMessages();
-      const token = await getItem("accessToken");
-      if (!token || !active()) return;
+      const token = web ? null : await getItem("accessToken");
+      if ((!web && !token) || !active()) return;
 
-      socket = io(SOCKET_URL, { auth: { token } });
-      socket.on("connect", () => socket.emit("join-chat", chatId));
+      let retried = false;
+      socket = io(SOCKET_URL, web
+        ? { withCredentials: true, transports: ["websocket"] }
+        : { auth: { token }, extraHeaders: { "X-Xchango-Client": "native" } });
+      socket.on("connect", () => {
+        retried = false;
+        socket.emit("join-chat", chatId);
+      });
       socket.on("joined-chat", (data) => {
         if (data.chatId === chatId && active()) fetchMessages();
       });
@@ -120,6 +128,12 @@ function Conversation({ chatId }) {
       });
       socket.on("connect_error", async (error) => {
         if (!active() || socket.active) return;
+        if (web) {
+          if (retried) return;
+          retried = true;
+          if (await fetchMessages() && active()) socket.connect();
+          return;
+        }
         // A denied handshake needs an explicit retry with a fresh token.
         await fetchMessages();
         const freshToken = await getItem("accessToken");

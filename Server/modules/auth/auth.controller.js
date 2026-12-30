@@ -10,6 +10,7 @@ const {
 } = require("../../config/jwt");
 const { verifyGoogleToken } = require("../../config/google");
 const { hashToken } = require("../../utils/token.util");
+const { sessionResponse, clearSession, refreshCredential } = require("../../utils/webSession");
 const {
   otpUnavailable,
   requestOTP,
@@ -269,7 +270,7 @@ const signup = async (req, res, next) => {
       success: true,
       message: "Account created successfully.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -311,7 +312,7 @@ const login = async (req, res, next) => {
       success: true,
       message: "Login successful.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -370,7 +371,7 @@ const googleAuth = async (req, res, next) => {
       success: true,
       message: "Google authentication successful.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -381,10 +382,10 @@ const googleAuth = async (req, res, next) => {
 
 const refreshTokenHandler = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = refreshCredential(req);
 
     if (!refreshToken) {
-      return res.status(400).json({
+      return res.status(req.webSession ? 401 : 400).json({
         success: false,
         error: "Refresh token is required.",
       });
@@ -419,7 +420,7 @@ const refreshTokenHandler = async (req, res, next) => {
 
     res.json({
       success: true,
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -430,7 +431,8 @@ const refreshTokenHandler = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = refreshCredential(req);
+    if (req.webSession) clearSession(res);
 
     if (!refreshToken) {
       return res.json({ success: true, message: "Logged out." });

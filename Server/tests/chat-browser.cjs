@@ -15,9 +15,9 @@ const app = require("../app");
 const User = require("../modules/auth/auth.model");
 const { Chat, Message } = require("../modules/chats/chat.model");
 const { generateAccessToken } = require("../config/jwt");
-const { initChatSocket } = require("../modules/chats/chat.socket");
+const { initChatSocket, socketOptions } = require("../modules/chats/chat.socket");
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
+const io = new Server(server, socketOptions);
 app.set("io", io);
 initChatSocket(io);
 

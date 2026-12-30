@@ -148,16 +148,17 @@ The device and development server must be able to reach one another. Restart Exp
 | Notifications | `/api/notifications` | Protected |
 | Help | `/api/help` | Public |
 
-Authenticated HTTP requests use:
+Browser requests use [HttpOnly session cookies](Server/SETUP.md#browser-sessions). Native HTTP requests use:
 
 ```http
 Authorization: Bearer <access-token>
 ```
 
-Socket.IO connections require the access token:
+Native Socket.IO connections require the access token:
 
 ```javascript
 {
+  extraHeaders: { "X-Xchango-Client": "native" },
   auth: {
     token: accessToken
   }
@@ -166,7 +167,7 @@ Socket.IO connections require the access token:
 
 ## Development Notes
 
-- Access and refresh tokens are stored through the platform storage utility.
+- Web tabs share session cookies. Native clients store tokens in Expo SecureStore.
 - The backend expires OTP codes after five minutes.
 - `npm start` runs the backend with Nodemon; stop and restart it after environment or server changes.
 - Keep JWT secrets and OAuth credentials private and out of source control.

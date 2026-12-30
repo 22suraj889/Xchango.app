@@ -3,8 +3,8 @@ const http = require("http");
 const { Server } = require("socket.io");
 const app = require("./app");
 const connectDB = require("./config/db");
-const { PORT, origins, allowsOrigin } = require("./config/env");
-const { initChatSocket } = require("./modules/chats/chat.socket");
+const { PORT } = require("./config/env");
+const { initChatSocket, socketOptions } = require("./modules/chats/chat.socket");
 
 // ─── Create HTTP Server ────────────────────────────────────
 
@@ -12,13 +12,7 @@ const server = http.createServer(app);
 
 // ─── Setup Socket.IO ───────────────────────────────────────
 
-const io = new Server(server, {
-  allowRequest: (req, done) => done(null, allowsOrigin(req.headers.origin)),
-  cors: {
-    origin: origins,
-    methods: ["GET", "POST"],
-  },
-});
+const io = new Server(server, socketOptions);
 
 // Make io accessible in routes (for emitting events from controllers)
 app.set("io", io);
