@@ -69,7 +69,11 @@ export default function ExchangesListScreen({ navigation }) {
       <View style={styles.row}>
         <View style={styles.itemInfo}>
           <Text style={styles.label}>Requested:</Text>
-          <Text style={styles.itemName}>{item.requestedItem.name}</Text>
+          <Text style={styles.itemName}>
+            {item.requestedItem?.name ||
+              item.requestedItemName ||
+              "Item unavailable"}
+          </Text>
           <Text style={styles.owner}>Owner: {item.owner.username}</Text>
         </View>
         <View style={styles.iconContainer}>
@@ -77,7 +81,11 @@ export default function ExchangesListScreen({ navigation }) {
         </View>
         <View style={styles.itemInfo}>
           <Text style={styles.label}>Offered:</Text>
-          <Text style={styles.itemName}>{item.offeredItem.name}</Text>
+          <Text style={styles.itemName}>
+            {item.offeredItem?.name ||
+              item.offeredItemName ||
+              "Item unavailable"}
+          </Text>
           <Text style={styles.owner}>By: {item.requester.username}</Text>
         </View>
       </View>

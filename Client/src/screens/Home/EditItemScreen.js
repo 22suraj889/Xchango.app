@@ -28,6 +28,7 @@ export default function EditItemScreen({ route, navigation }) {
   // ─── Form State (pre-filled from item) ───────────────────
   const [name, setName] = useState(item.name || "");
   const [description, setDescription] = useState(item.description || "");
+  const [worth, setWorth] = useState(String(item.worth ?? 0));
   const [images, setImages] = useState(item.images || []);
   const [houseNumber, setHouseNumber] = useState(item.houseNumber || "");
   const [building, setBuilding] = useState(item.building || "");
@@ -83,6 +84,13 @@ export default function EditItemScreen({ route, navigation }) {
   const validate = () => {
     const newErrors = {};
     if (!name.trim()) newErrors.name = "Item name is required";
+    if (
+      !worth.trim() ||
+      !Number.isFinite(Number(worth)) ||
+      Number(worth) < 0
+    ) {
+      newErrors.worth = "Enter a valid item worth in rupees";
+    }
     if (images.length === 0) newErrors.images = "At least one photo is required";
     if (!city.trim()) newErrors.city = "City is required";
     if (!state.trim()) newErrors.state = "State is required";
@@ -101,6 +109,7 @@ export default function EditItemScreen({ route, navigation }) {
       const payload = {
         name: name.trim(),
         description: description.trim(),
+        worth: Number(worth),
         images,
         phone: phone.trim(),
         houseNumber: houseNumber.trim(),
@@ -196,6 +205,10 @@ export default function EditItemScreen({ route, navigation }) {
             multiline: true,
             numberOfLines: 4,
             maxLength: 2000,
+          })}
+          {renderInput("Worth (₹)", worth, setWorth, "worth", {
+            keyboardType: "decimal-pad",
+            placeholder: "e.g. 5000",
           })}
         </View>
 

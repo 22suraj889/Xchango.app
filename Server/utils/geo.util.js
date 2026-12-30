@@ -33,20 +33,61 @@ const geoWithinQuery = (field, lng, lat, maxDistanceKm) => {
   };
 };
 
+const geoNearQuery = (field, lng, lat, maxDistanceKm) => ({
+  [field]: {
+    $near: {
+      $geometry: {
+        type: "Point",
+        coordinates: [Number(lng), Number(lat)],
+      },
+      $maxDistance: maxDistanceKm * 1000,
+    },
+  },
+});
+
 const buildFullAddress = ({houseNumber, building, landmark, city, state, pincode, country}) => {
   return `${houseNumber}, ${building}, ${landmark}, ${city}, ${state}, ${pincode}, ${country}`;
 }
 
 const geocodeAddress = async (address) => {
   try {
-    const response = await axios.get(`${DISTANCE_MATRIX_GEOCODING_URL}/json?address=${address}&key=${DISTANCE_MATRIX_GEOCODING_API_KEY}`);
-    console.log("Geocoding response:", response.data);
-    const location = response?.data?.result[0]?.geometry?.location;
-    console.log(`Location: ${location?.lng}, ${location?.lat}`);
-    return {coordinates: [location?.lng, location?.lat]};
+    const baseUrl = DISTANCE_MATRIX_GEOCODING_URL.replace(/\/$/, "");
+    const response = await axios.get(`${baseUrl}/json`, {
+      params: {
+        address,
+        key: DISTANCE_MATRIX_GEOCODING_API_KEY,
+      },
+    });
+    const result = response.data?.results?.[0] ?? response.data?.result?.[0];
+    const location = result?.geometry?.location;
+
+    if (location?.lng == null || location?.lat == null) {
+      console.warn("Geocoding returned no coordinates for the supplied address.");
+      return null;
+    }
+
+    const longitude = Number(location.lng);
+    const latitude = Number(location.lat);
+    if (
+      !Number.isFinite(longitude) ||
+      !Number.isFinite(latitude) ||
+      Math.abs(longitude) > 180 ||
+      Math.abs(latitude) > 90
+    ) {
+      console.warn("Geocoding returned invalid coordinates for the supplied address.");
+      return null;
+    }
+
+    return { coordinates: [longitude, latitude] };
   } catch (error) {
-    console.error("Geocoding error:", error);
+    console.error("Geocoding error:", error.message);
     return null;
   }
 }
-module.exports = { kmToRadians, geoWithinQuery, buildFullAddress, geocodeAddress };
+module.exports = {
+  kmToRadians,
+  geoWithinQuery,
+  geoNearQuery,
+  buildFullAddress,
+  geocodeAddress,
+};

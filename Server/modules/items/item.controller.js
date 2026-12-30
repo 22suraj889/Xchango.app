@@ -1,6 +1,7 @@
 const Item = require("./item.model");
 const {
   geoWithinQuery,
+  geoNearQuery,
   buildFullAddress,
   geocodeAddress,
 } = require("../../utils/geo.util");
@@ -17,7 +18,7 @@ const getItems = async (req, res, next) => {
 
     // Build query filter
     let filter = {
-      status: "AVAILABLE",
+      status: { $in: ["AVAILABLE", "PENDING"] },
       isForExchange: { $ne: false },
     };
 
@@ -26,25 +27,53 @@ const getItems = async (req, res, next) => {
       filter.owner = { $ne: excludeOwner };
     }
 
-    // Distance filter (if lat, lng, maxDistance are all provided)
-    if (lat && lng && maxDistance) {
-      const geoFilter = geoWithinQuery(
-        "location",
-        lng,
-        lat,
-        parseFloat(maxDistance)
-      );
-      filter = { ...filter, ...geoFilter };
+    let countFilter = filter;
+    const hasLocationFilter =
+      lat !== undefined || lng !== undefined || maxDistance !== undefined;
+    if (hasLocationFilter) {
+      const latitude = Number(lat);
+      const longitude = Number(lng);
+      const maxDistanceKm = Number(maxDistance);
+
+      if (
+        lat === undefined ||
+        lng === undefined ||
+        maxDistance === undefined ||
+        !Number.isFinite(latitude) ||
+        Math.abs(latitude) > 90 ||
+        !Number.isFinite(longitude) ||
+        Math.abs(longitude) > 180 ||
+        !Number.isFinite(maxDistanceKm) ||
+        maxDistanceKm < 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: "A valid latitude, longitude, and distance are required.",
+        });
+      }
+
+      countFilter = {
+        ...filter,
+        ...geoWithinQuery("location", longitude, latitude, maxDistanceKm),
+      };
+      filter = {
+        ...filter,
+        ...geoNearQuery("location", longitude, latitude, maxDistanceKm),
+      };
+    }
+
+    const itemsQuery = Item.find(filter)
+      .populate("owner", "username profilePicture")
+      .skip(skip)
+      .limit(limit)
+      .lean();
+    if (!hasLocationFilter) {
+      itemsQuery.sort({ updatedAt: -1 });
     }
 
     const [items, total] = await Promise.all([
-      Item.find(filter)
-        .populate("owner", "username profilePicture")
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Item.countDocuments(filter),
+      itemsQuery,
+      Item.countDocuments(countFilter),
     ]);
 
     res.json({
@@ -274,6 +303,17 @@ const updateItem = async (req, res, next) => {
       "isForExchange",
     ];
     const updates = {};
+    const addressFields = [
+      "houseNumber",
+      "building",
+      "landmark",
+      "city",
+      "state",
+      "pincode",
+    ];
+    const addressChanged = addressFields.some(
+      (field) => req.body[field] !== undefined
+    );
 
     for (const key of allowedUpdates) {
       if (req.body[key] !== undefined) {
@@ -286,6 +326,32 @@ const updateItem = async (req, res, next) => {
           updates[key] = req.body[key];
         }
       }
+    }
+
+    if (addressChanged) {
+      const address = buildFullAddress({
+        houseNumber: req.body.houseNumber ?? item.houseNumber,
+        building: req.body.building ?? item.building,
+        landmark: req.body.landmark ?? item.landmark,
+        city: req.body.city ?? item.city,
+        state: req.body.state ?? item.state,
+        pincode: req.body.pincode ?? item.pincode,
+        country: "India",
+      });
+      const geocoded = await geocodeAddress(address);
+
+      if (!geocoded) {
+        return res.status(400).json({
+          success: false,
+          error: "Could not locate the updated address. Please check it and try again.",
+        });
+      }
+
+      updates.address = address;
+      updates.location = {
+        type: "Point",
+        coordinates: geocoded.coordinates,
+      };
     }
 
     const updatedItem = await Item.findByIdAndUpdate(

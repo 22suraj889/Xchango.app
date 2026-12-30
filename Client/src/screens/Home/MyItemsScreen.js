@@ -127,6 +127,7 @@ export default function MyItemsScreen({ navigation }) {
             </Text>
           </View>
         </View>
+        <Text style={styles.worth}>Worth ₹{item.worth ?? 0}</Text>
         {item.description ? (
           <Text style={styles.description} numberOfLines={2}>
             {item.description}
@@ -301,6 +302,12 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginBottom: 6,
     lineHeight: 20,
+  },
+  worth: {
+    color: colors.success,
+    fontSize: 14,
+    fontWeight: "700",
+    marginBottom: 6,
   },
   address: {
     fontSize: 13,

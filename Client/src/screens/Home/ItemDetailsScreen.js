@@ -57,6 +57,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
       });
       if (data.success) {
         Alert.alert("Success", "Exchange request sent!");
+        setItem((currentItem) => ({ ...currentItem, status: "PENDING" }));
         setModalVisible(false);
       }
     } catch (error) {
@@ -69,6 +70,13 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
 
+  const exchangeUnavailable =
+    item.status !== "AVAILABLE" || item.isForExchange === false;
+  const availableItems = myItems.filter(
+    (myItem) =>
+      myItem.status === "AVAILABLE" && myItem.isForExchange !== false
+  );
+
   return (
     <ScrollView style={styles.container}>
       {/* ─── Image Carousel ─────────────────────────────────── */}
@@ -77,13 +85,19 @@ export default function ItemDetailsScreen({ route, navigation }) {
       <View style={styles.info}>
         <View style={styles.titleRow}>
           <View style={styles.titleColumn}>
-            <Text style={styles.eyebrow}>AVAILABLE TO EXCHANGE</Text>
+            <Text style={styles.eyebrow}>
+              {item.status === "PENDING"
+                ? "EXCHANGE REQUESTED"
+                : exchangeUnavailable
+                  ? "NOT AVAILABLE TO EXCHANGE"
+                  : "AVAILABLE TO EXCHANGE"}
+            </Text>
             <Text style={styles.title}>{item.name}</Text>
             <Text style={styles.owner}>Listed by {item.owner.username}</Text>
           </View>
           <View style={styles.priceBadge}>
             <Text style={styles.priceLabel}>Worth</Text>
-            <Text style={styles.price}>₹{item.worth}</Text>
+            <Text style={styles.price}>₹{item.worth ?? 0}</Text>
           </View>
         </View>
 
@@ -101,12 +115,25 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
         {user._id !== item.owner._id && (
           <TouchableOpacity
-            style={styles.requestButton}
+            style={[
+              styles.requestButton,
+              exchangeUnavailable && styles.requestButtonDisabled,
+            ]}
             onPress={() => setModalVisible(true)}
+            disabled={exchangeUnavailable}
+            accessibilityState={{ disabled: exchangeUnavailable }}
             activeOpacity={0.85}
           >
-            <Text style={styles.requestButtonText}>Request exchange</Text>
-            <Text style={styles.requestButtonArrow}>→</Text>
+            <Text style={styles.requestButtonText}>
+              {item.status === "PENDING"
+                ? "Exchange request pending"
+                : exchangeUnavailable
+                  ? "Item unavailable"
+                  : "Request exchange"}
+            </Text>
+            {!exchangeUnavailable && (
+              <Text style={styles.requestButtonArrow}>→</Text>
+            )}
           </TouchableOpacity>
         )}
       </View>
@@ -119,13 +146,13 @@ export default function ItemDetailsScreen({ route, navigation }) {
         <View style={styles.modalContainer}>
           <Text style={styles.modalEyebrow}>MAKE AN OFFER</Text>
           <Text style={styles.modalTitle}>Choose an item to trade</Text>
-          {myItems.length === 0 ? (
+          {availableItems.length === 0 ? (
             <Text style={styles.emptyOffer}>
-              You have no items to trade. Add items first!
+              You have no available items to trade. Add an item or wait for a pending exchange.
             </Text>
           ) : (
             <FlatList
-              data={myItems}
+              data={availableItems}
               keyExtractor={(i) => i._id}
               renderItem={({ item }) => (
                 <TouchableOpacity
@@ -133,7 +160,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
                   onPress={() => handleExchangeRequest(item._id)}
                 >
                   <Text style={styles.offerName}>{item.name}</Text>
-                  <Text>${item.worth}</Text>
+                  <Text>₹{item.worth ?? 0}</Text>
                 </TouchableOpacity>
               )}
             />
@@ -257,6 +284,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 10,
     elevation: 4,
+  },
+  requestButtonDisabled: {
+    backgroundColor: colors.muted,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   requestButtonText: {
     color: colors.surface,

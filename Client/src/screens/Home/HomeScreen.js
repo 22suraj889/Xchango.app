@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useContext, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useContext,
+  useCallback,
+  useRef,
+} from "react";
 import {
   View,
   Text,
@@ -9,6 +15,7 @@ import {
   Modal,
   TextInput,
 } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import client from "../../api/client";
 import * as Location from "expo-location";
 import { AuthContext } from "../../context/AuthContext";
@@ -47,10 +54,14 @@ export default function HomeScreen({ navigation }) {
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pagination, setPagination] = useState({ page: 1, hasMore: false });
   const [location, setLocation] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [distance, setDistance] = useState("50"); // Default 50km
   const [error, setError] = useState(null);
+  const initialFetchComplete = useRef(false);
+  const loadingMoreRef = useRef(false);
 
   // ─── Initial fetch ─────────────────────────────────────────
   useEffect(() => {
@@ -60,6 +71,7 @@ export default function HomeScreen({ navigation }) {
       if (profileLocation) {
         setLocation(profileLocation);
         await fetchItems(profileLocation);
+        initialFetchComplete.current = true;
         return;
       }
 
@@ -70,6 +82,7 @@ export default function HomeScreen({ navigation }) {
           if (!cancelled) {
             setError("Location permission denied — showing all items");
             await fetchItems(null);
+            initialFetchComplete.current = true;
           }
           return;
         }
@@ -77,10 +90,14 @@ export default function HomeScreen({ navigation }) {
         if (!cancelled) {
           setLocation(loc.coords);
           await fetchItems(loc.coords);
+          initialFetchComplete.current = true;
         }
       } catch (err) {
         console.log("Location error:", err);
-        if (!cancelled) await fetchItems(null);
+        if (!cancelled) {
+          await fetchItems(null);
+          initialFetchComplete.current = true;
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -88,11 +105,17 @@ export default function HomeScreen({ navigation }) {
 
   // ─── Fetch Items (exclude current user's) ──────────────────
   const fetchItems = useCallback(
-    async (coords) => {
-      setLoading(true);
-      setError(null);
+    async (coords, page = 1, append = false) => {
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const params = new URLSearchParams();
+        params.append("page", page);
+        params.append("limit", "20");
         if (coords) {
           params.append("lat", coords.latitude);
           params.append("lng", coords.longitude);
@@ -104,16 +127,47 @@ export default function HomeScreen({ navigation }) {
         }
         const qs = params.toString();
         const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`);
-        setItems(data.items || []);
+        const fetchedItems = data.items || [];
+        setItems((currentItems) => {
+          if (!append) return fetchedItems;
+
+          const existingIds = new Set(currentItems.map((item) => item._id));
+          return [
+            ...currentItems,
+            ...fetchedItems.filter((item) => !existingIds.has(item._id)),
+          ];
+        });
+        setPagination(data.pagination || { page, hasMore: false });
       } catch (err) {
         console.log("Error fetching items:", err);
         setError("Failed to load items");
       } finally {
-        setLoading(false);
+        if (append) {
+          setLoadingMore(false);
+        } else {
+          setLoading(false);
+        }
       }
     },
     [distance, user?._id]
   );
+
+  const loadMoreItems = useCallback(async () => {
+    if (
+      loading ||
+      loadingMoreRef.current ||
+      !pagination.hasMore
+    ) {
+      return;
+    }
+
+    loadingMoreRef.current = true;
+    try {
+      await fetchItems(location, pagination.page + 1, true);
+    } finally {
+      loadingMoreRef.current = false;
+    }
+  }, [fetchItems, loading, location, pagination.hasMore, pagination.page]);
 
   const handleRefresh = () => fetchItems(location);
 
@@ -121,6 +175,14 @@ export default function HomeScreen({ navigation }) {
     setModalVisible(false);
     fetchItems(location);
   };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (initialFetchComplete.current) {
+        fetchItems(location);
+      }
+    }, [fetchItems, location])
+  );
 
   // ─── Render Item Card ──────────────────────────────────────
   const renderItem = ({ item }) => {
@@ -152,8 +214,13 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.info}>
           <View style={styles.infoRow}>
             <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-            {item.worth > 0 && <Text style={styles.price}>₹{item.worth}</Text>}
+            <Text style={styles.price}>₹{item.worth ?? 0}</Text>
           </View>
+          {item.status === "PENDING" && (
+            <View style={styles.requestStatusBadge}>
+              <Text style={styles.requestStatusText}>EXCHANGE REQUESTED</Text>
+            </View>
+          )}
           <Text style={styles.address} numberOfLines={1}>
             {item.address || `${item.city}, ${item.state}`}
           </Text>
@@ -220,7 +287,17 @@ export default function HomeScreen({ navigation }) {
           contentContainerStyle={items.length === 0 ? styles.emptyList : styles.list}
           refreshing={loading}
           onRefresh={handleRefresh}
+          onEndReached={loadMoreItems}
+          onEndReachedThreshold={0.5}
           ListEmptyComponent={renderEmpty}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator
+                style={styles.loadingMore}
+                color={colors.primary}
+              />
+            ) : null
+          }
         />
       )}
 
@@ -348,6 +425,9 @@ const styles = StyleSheet.create({
   emptyList: {
     flex: 1,
   },
+  loadingMore: {
+    paddingVertical: 16,
+  },
   card: {
     backgroundColor: colors.surface,
     borderRadius: 18,
@@ -379,6 +459,19 @@ const styles = StyleSheet.create({
   price: {
     fontSize: 16,
     color: colors.success,
+    fontWeight: "700",
+  },
+  requestStatusBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FFF4D6",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  requestStatusText: {
+    color: colors.warning,
+    fontSize: 10,
     fontWeight: "700",
   },
   address: {

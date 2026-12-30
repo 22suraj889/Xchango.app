@@ -47,25 +47,44 @@ const reserveAndSave = async (exchange, items) => {
 
 // Only the winner of a concurrent accept/cancel may mutate the items.
 const finishPending = async (exchange, status) => {
+  const reserved = {
+    status: "PENDING",
+    // Older pending exchanges predate the reservation field.
+    pendingExchange: { $in: [exchange._id, null] },
+    $or: [
+      { _id: exchange.requestedItem, owner: exchange.owner },
+      { _id: exchange.offeredItem, owner: exchange.requester },
+    ],
+  };
+  const changes = { status };
+  if (status === "ACCEPTED") {
+    // Capture names for older requests before their listings disappear.
+    const pair = await Item.find(reserved).select("name");
+    if (pair.length !== 2) return null;
+    const requested = pair.find(item => item._id.equals(exchange.requestedItem));
+    const offered = pair.find(item => item._id.equals(exchange.offeredItem));
+    changes.requestedItemName = exchange.requestedItemName || requested.name;
+    changes.offeredItemName = exchange.offeredItemName || offered.name;
+  }
+
   const updated = await Exchange.findOneAndUpdate(
     { _id: exchange._id, status: "PENDING" },
-    { $set: { status } },
+    { $set: changes },
     { returnDocument: "after" }
   );
   if (!updated) return null;
 
-  await Item.updateMany(
-    {
-      _id: { $in: [exchange.requestedItem, exchange.offeredItem] },
-      status: "PENDING",
-      // Older pending exchanges predate the reservation field.
-      pendingExchange: { $in: [exchange._id, null] },
-    },
-    {
-      $set: { status: status === "ACCEPTED" ? "EXCHANGED" : "AVAILABLE" },
-      $unset: { pendingExchange: 1 },
+  if (status === "ACCEPTED") {
+    const result = await Item.deleteMany(reserved);
+    if (result.deletedCount !== 2) {
+      throw new Error("Could not remove both reserved exchange items.");
     }
-  );
+  } else {
+    await Item.updateMany(reserved, {
+      $set: { status: "AVAILABLE" },
+      $unset: { pendingExchange: 1 },
+    });
+  }
   return updated;
 };
 
@@ -138,6 +157,8 @@ const createRequest = async (req, res, next) => {
       requester: req.user.userId,
       requestedItem: requestedItemId,
       offeredItem: offeredItemId,
+      requestedItemName: requestedItem.name,
+      offeredItemName: offeredItem.name,
       owner: requestedItem.owner,
     });
 
@@ -209,7 +230,7 @@ const acceptRequest = async (req, res, next) => {
     if (!accepted) {
       return res.status(400).json({
         success: false,
-        error: "This exchange is no longer pending.",
+        error: "The exchange is no longer pending or its items are unavailable.",
       });
     }
 

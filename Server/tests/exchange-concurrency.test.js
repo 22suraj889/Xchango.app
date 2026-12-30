@@ -16,7 +16,7 @@ const Notification = require("../modules/notifications/notification.model");
 const { Chat } = require("../modules/chats/chat.model");
 const routes = require("../modules/exchanges/exchange.routes");
 
-let server, url, tokens, items;
+let server, url, tokens, users, items;
 before(async () => {
   await mongoose.connect("mongodb://127.0.0.1:27017/" + database, {
     serverSelectionTimeoutMS: 5000,
@@ -26,10 +26,16 @@ before(async () => {
   server = app.listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
   url = "http://127.0.0.1:" + server.address().port;
-  const users = await User.create(["alpha", "beta", "gamma"].map(username => ({
+  users = await User.create(["alpha", "beta", "gamma"].map(username => ({
     username, email: username + "@example.test", googleId: randomUUID(),
   })));
   tokens = users.map(user => generateAccessToken({ userId: user.id }));
+});
+
+beforeEach(async () => {
+  await Exchange.deleteMany({});
+  await Notification.deleteMany({});
+  await Item.deleteMany({});
   items = await Item.create([0, 1, 2, 1].map((owner, n) => ({
     owner: users[owner]._id, name: "Item " + n, images: ["test"],
     city: "Delhi", state: "Delhi", pincode: "110001", phone: "test",
@@ -43,12 +49,6 @@ after(async () => {
     await db.dropDatabase();
   }
   await mongoose.disconnect();
-});
-
-beforeEach(async () => {
-  await Exchange.deleteMany({});
-  await Notification.deleteMany({});
-  await Item.updateMany({}, { $set: { status: "AVAILABLE" }, $unset: { pendingExchange: 1 } });
 });
 
 async function post(user, action, body) {
@@ -103,8 +103,38 @@ test("permissions, cancellation, retry and concurrent acceptance", async () => {
   const results = await Promise.all([1, 1, 1].map(u => post(u, "accept", { exchangeId })));
   assert.equal(results.filter(r => r.status === 200).length, 1);
   assert.equal(await Chat.countDocuments({ exchange: exchangeId }), 1);
-  assert.equal(await Item.countDocuments({ status: "EXCHANGED" }), 2);
-  assert.equal((await offer(0, 1, 0)).status, 400);
+  assert.equal(await Notification.countDocuments({ type: "EXCHANGE_ACCEPTED" }), 1);
+  assert.deepEqual((await Item.find()).map(i => i.id).sort(), items.slice(2).map(i => i.id).sort());
+  assert.equal((await offer(0, 1, 0)).status, 404);
+  const response = await fetch(url + "/history", { headers: { Authorization: "Bearer " + tokens[0] } });
+  assert.equal(response.status, 200);
+  const history = (await response.json()).exchanges.find(e => e._id === exchangeId);
+  assert.equal(history.status, "ACCEPTED");
+  assert.equal(history.requestedItemName, items[1].name);
+  assert.equal(history.offeredItemName, items[0].name);
+});
+
+test("legacy acceptance snapshots both names before deleting listings", async () => {
+  const exchange = await Exchange.create({
+    requester: items[0].owner, owner: items[1].owner,
+    requestedItem: items[1]._id, offeredItem: items[0]._id,
+  });
+  await Item.updateMany({ _id: { $in: [items[0]._id, items[1]._id] } }, { status: "PENDING" });
+  assert.equal((await post(1, "accept", { exchangeId: exchange.id })).status, 200);
+  const saved = await Exchange.findById(exchange.id);
+  assert.equal(saved.requestedItemName, items[1].name);
+  assert.equal(saved.offeredItemName, items[0].name);
+  assert.equal(await Item.countDocuments(), 2);
+});
+
+test("acceptance cannot delete an item reserved by another exchange", async () => {
+  const { body } = await offer(0, 1, 0);
+  const exchangeId = body.exchange._id;
+  await Item.updateOne({ _id: items[0]._id }, { pendingExchange: new mongoose.Types.ObjectId() });
+  assert.equal((await post(1, "accept", { exchangeId })).status, 400);
+  assert.equal((await Exchange.findById(exchangeId)).status, "PENDING");
+  assert.equal(await Item.countDocuments(), 4);
+  assert.equal(await Chat.countDocuments({ exchange: exchangeId }), 0);
 });
 
 test("a failed exchange insert frees both items for retry", async t => {
