@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import {
   View,
   Text,
@@ -13,6 +13,41 @@ import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
 import { colors } from "../../theme";
+import { retrySeconds, secondsLeft } from "../../utils/otpRetry";
+
+function useResend(destination, verified) {
+  const [retry, setRetry] = useState(null);
+  const [now, setNow] = useState(Date.now);
+  const active = !verified && retry?.destination === destination;
+  const seconds = active ? secondsLeft(retry.deadline, now) : 0;
+  const waiting = seconds > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  function start(response) {
+    const sentAt = Date.now();
+    setNow(sentAt);
+    setRetry({ destination, deadline: sentAt + retrySeconds(response) * 1000 });
+  }
+
+  return {
+    start,
+    waiting,
+    label: verified ? "Verified" : waiting ? `Retry ${seconds}s` : active ? "Resend" : "Send OTP",
+  };
+}
+
+function verificationError(error, fallback) {
+  const response = error.response;
+  if (response?.status === 429) return `Too many attempts. Try again in ${retrySeconds(response)}s.`;
+  if (response?.data?.error === "Invalid OTP.") {
+    return "Invalid or expired code. Check it or request a new one.";
+  }
+  return response?.data?.error || fallback;
+}
 
 export default function SignupScreen({ navigation }) {
   // ── Form fields ──
@@ -41,6 +76,8 @@ export default function SignupScreen({ navigation }) {
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
   const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
+  const emailRetry = useResend(formData.email.trim().toLowerCase(), emailVerified);
+  const phoneRetry = useResend(formData.phone.trim().replace(/^\+?91(?=\d{10}$)/, ""), phoneVerified);
 
   // ── Loading states ──
   const [emailOtpSending, setEmailOtpSending] = useState(false);
@@ -58,6 +95,7 @@ export default function SignupScreen({ navigation }) {
 
   // ── Email OTP ──
   const handleSendEmailOtp = async () => {
+    if (emailRetry.waiting) return;
     setEmailStatus("");
     if (!formData.email) {
       setEmailOtpError("Please enter your email first");
@@ -68,10 +106,17 @@ export default function SignupScreen({ navigation }) {
     try {
       const { data } = await client.post("/auth/send-email-otp", { email: formData.email });
       if (data.success) {
+        emailRetry.start();
+        setEmailOtp("");
         setEmailStatus("OTP sent to your email.");
       }
     } catch (error) {
-      setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
+      if (error.response?.status === 429) {
+        emailRetry.start(error.response);
+        setEmailOtpError("Too many requests. Wait before sending another code.");
+      } else {
+        setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
+      }
     } finally {
       setEmailOtpSending(false);
     }
@@ -96,7 +141,7 @@ export default function SignupScreen({ navigation }) {
         setEmailStatus("Email verified!");
       }
     } catch (error) {
-      setEmailOtpError(error.response?.data?.error || "Invalid email OTP");
+      setEmailOtpError(verificationError(error, "Invalid email OTP"));
     } finally {
       setEmailOtpVerifying(false);
     }
@@ -104,6 +149,7 @@ export default function SignupScreen({ navigation }) {
 
   // ── Phone OTP ──
   const handleSendPhoneOtp = async () => {
+    if (phoneRetry.waiting) return;
     setPhoneStatus("");
     if (!formData.phone) {
       setPhoneOtpError("Please enter your phone number first");
@@ -114,10 +160,17 @@ export default function SignupScreen({ navigation }) {
     try {
       const { data } = await client.post("/auth/send-phone-otp", { phone: formData.phone });
       if (data.success) {
+        phoneRetry.start();
+        setPhoneOtp("");
         setPhoneStatus("OTP sent to your phone.");
       }
     } catch (error) {
-      setPhoneOtpError(error.response?.data?.error || "Failed to send phone OTP");
+      if (error.response?.status === 429) {
+        phoneRetry.start(error.response);
+        setPhoneOtpError("Too many requests. Wait before sending another code.");
+      } else {
+        setPhoneOtpError(error.response?.data?.error || "Failed to send phone OTP");
+      }
     } finally {
       setPhoneOtpSending(false);
     }
@@ -142,7 +195,7 @@ export default function SignupScreen({ navigation }) {
         setPhoneStatus("Phone verified!");
       }
     } catch (error) {
-      setPhoneOtpError(error.response?.data?.error || "Invalid phone OTP");
+      setPhoneOtpError(verificationError(error, "Invalid phone OTP"));
     } finally {
       setPhoneOtpVerifying(false);
     }
@@ -229,14 +282,14 @@ export default function SignupScreen({ navigation }) {
           editable={!emailVerified && !emailOtpSending && !emailOtpVerifying}
         />
         <TouchableOpacity
-          style={[styles.otpButton, emailVerified && styles.disabledButton]}
+          style={[styles.otpButton, (emailVerified || emailRetry.waiting) && styles.disabledButton]}
           onPress={handleSendEmailOtp}
-          disabled={emailOtpSending || emailOtpVerifying || emailVerified}
+          disabled={emailOtpSending || emailOtpVerifying || emailVerified || emailRetry.waiting}
         >
           {emailOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Text style={styles.otpButtonText}>Send OTP</Text>
+            <Text style={styles.otpButtonText}>{emailRetry.label}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -292,14 +345,14 @@ export default function SignupScreen({ navigation }) {
           editable={!phoneVerified && !phoneOtpSending && !phoneOtpVerifying}
         />
         <TouchableOpacity
-          style={[styles.otpButton, phoneVerified && styles.disabledButton]}
+          style={[styles.otpButton, (phoneVerified || phoneRetry.waiting) && styles.disabledButton]}
           onPress={handleSendPhoneOtp}
-          disabled={phoneOtpSending || phoneOtpVerifying || phoneVerified}
+          disabled={phoneOtpSending || phoneOtpVerifying || phoneVerified || phoneRetry.waiting}
         >
           {phoneOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Text style={styles.otpButtonText}>Send OTP</Text>
+            <Text style={styles.otpButtonText}>{phoneRetry.label}</Text>
           )}
         </TouchableOpacity>
       </View>

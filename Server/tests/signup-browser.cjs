@@ -76,6 +76,7 @@ async function run() {
     args: ["--host-resolver-rules=MAP localhost:5000 127.0.0.1:" + port, "--no-proxy-server"],
   });
   const page = await browser.newPage();
+  await page.clock.install();
   page.setDefaultTimeout(12000);
   await page.route("**/*", route => {
     const target = new URL(route.request().url()).origin;
@@ -85,7 +86,7 @@ async function run() {
   await page.goto(origin, { timeout: 60000 });
   await page.getByText(/Don't have an account.*Sign Up/i).first().click({ timeout: 45000 });
   const fill = (name, value) => page.getByPlaceholder(name, { exact: true }).last().fill(value);
-  async function submit(action, label, index, expectedFailure) {
+  async function submit(action, label, index, expectedFailure, failureStatus = 502) {
     step = action;
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/api/auth/" + action) && r.request().method() === "POST"),
@@ -93,7 +94,7 @@ async function run() {
     ]);
     step += " HTTP " + response.status();
     if (expectedFailure) {
-      assert.equal(response.status(), 502);
+      assert.equal(response.status(), failureStatus);
       await page.getByRole("alert").and(page.getByText(expectedFailure, { exact: true })).waitFor({ timeout: 4000 });
       assert.equal(await page.getByText("private-provider-detail").count(), 0);
       return;
@@ -109,17 +110,35 @@ async function run() {
   for (const channel of ["email", "phone"]) {
     if (production && channel === "phone") {
       await fill("Phone (10 digits or +91)", rejected);
-      await submit("send-phone-otp", "Send OTP", 1, "Could not send the verification code. Please try again later.");
+      await submit("send-phone-otp", "Send OTP", 0, "Could not send the verification code. Please try again later.");
       await fill("Phone (10 digits or +91)", phone);
     }
-    await submit("send-" + channel + "-otp", "Send OTP", channel === "email" ? 0 : 1);
+    await submit("send-" + channel + "-otp", "Send OTP", 0);
     await page.getByRole("status").filter({ hasText: "OTP sent to your " + channel + "." }).waitFor();
     assert(/^\d{6}$/.test(codes[channel]));
+    const timer = page.getByText(/^Retry \d+s$/);
+    await timer.waitFor();
+    assert.equal(await page.getByText("Send OTP", { exact: true }).count(), channel === "email" ? 1 : 0);
+    if (production && channel === "email") {
+      // Advance only the browser clock. The real server still throttles this destination.
+      const Challenge = require("../modules/auth/otp.model");
+      await fill("Email OTP", codes.email);
+      await page.clock.fastForward(61000);
+      await submit("send-email-otp", "Resend", 0, "Too many requests. Wait before sending another code.", 429);
+      await timer.waitFor();
+      assert.equal(posts, 1);
+      await Challenge.updateMany({}, { $set: { expiresAt: new Date(0), resendAt: new Date(0) } });
+      await submit("verify-email-otp", "Verify", 0, "Invalid or expired code. Check it or request a new one.", 400);
+      await page.clock.fastForward(61000);
+      await submit("send-email-otp", "Resend", 0);
+      await timer.waitFor();
+      assert.equal(await page.getByPlaceholder("Email OTP").inputValue(), "");
+    }
     await fill(channel === "email" ? "Email OTP" : "Phone OTP", codes[channel]);
     await submit("verify-" + channel + "-otp", "Verify", 0);
     await page.getByRole("status").filter({ hasText: channel === "email" ? "Email verified!" : "Phone verified!" }).waitFor();
   }
-  assert.equal(posts, production ? 3 : 0);
+  assert.equal(posts, production ? 4 : 0);
   await submit("signup", "Create Account", 1);
   step = "login";
   const login = await fetch("http://127.0.0.1:" + port + "/api/auth/login", {

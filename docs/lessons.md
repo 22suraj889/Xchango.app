@@ -79,3 +79,9 @@ Drop the connection before handling the refresh and again after committing a suc
 The Android picker quality setting reduced JPEG bytes but kept full camera resolution. Resize new photos proportionally before Base64 encoding in both listing forms. Leave saved images untouched when editing.
 
 Compare the same large photo through the old and new upload paths. Decode the stored JPEG and check for fewer bytes, a longest side of at most 1600 pixels and readable detail. Verify a small portrait keeps its dimensions, cancelling keeps the previews and editing preserves the bytes of existing images.
+
+## 2026-12-30 — XC-013 signup retries
+
+Signup offered an immediate repeat send during the server cooldown. Track a deadline per channel and destination, respect the API retry interval and keep verification available while waiting. A successful resend must clear the previous code.
+
+Run signup-browser.cjs in development and simulated production. Advancing the browser clock alone must still produce a server 429. On Android, expire an email challenge and reject SMS in the isolated fixture. Expect a corrected number and a fresh email code after the cooldown to complete one signup.
