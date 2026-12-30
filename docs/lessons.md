@@ -73,3 +73,9 @@ On Android 14, test three-button and gesture navigation. Tap the middle of the i
 Dropping the response after rotation left Android holding the previous credential. An ordinary retry returned 401 and forced login. Save a fresh request ID bound to that credential in SecureStore before sending. Recover only the same operation within five minutes while its replacement remains active. Preserve the ID on logout during recovery. Do not log IDs or tokens.
 
 Drop the connection before handling the refresh and again after committing a successful rotation. In each case expect one active session, a successful protected retry and chat reconnection. Block the retry, restart the app and restore connectivity within the window. Verify the missed message returns and logout leaves no usable replacement. Run refresh-recovery.test.js and native-session.cjs to check mismatched IDs, expiry, logout races and other devices.
+
+## 2026-12-30 — XC-008 listing photos
+
+The Android picker quality setting reduced JPEG bytes but kept full camera resolution. Resize new photos proportionally before Base64 encoding in both listing forms. Leave saved images untouched when editing.
+
+Compare the same large photo through the old and new upload paths. Decode the stored JPEG and check for fewer bytes, a longest side of at most 1600 pixels and readable detail. Verify a small portrait keeps its dimensions, cancelling keeps the previews and editing preserves the bytes of existing images.

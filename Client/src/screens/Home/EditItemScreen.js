@@ -13,13 +13,11 @@ import {
   KeyboardAvoidingView,
   Switch,
 } from "react-native";
-import * as ImagePicker from "expo-image-picker";
+import useListingPhotos, { MAX_IMAGES } from "../../utils/useListingPhotos";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
 import SuccessModal from "../../components/SuccessModal";
 import { colors } from "../../theme";
-
-const MAX_IMAGES = 5;
 
 export default function EditItemScreen({ route, navigation }) {
   const { item } = route.params;
@@ -29,7 +27,8 @@ export default function EditItemScreen({ route, navigation }) {
   const [name, setName] = useState(item.name || "");
   const [description, setDescription] = useState(item.description || "");
   const [worth, setWorth] = useState(String(item.worth ?? 0));
-  const [images, setImages] = useState(item.images || []);
+  const { images, pickImages, removeImage, processing, photoError } =
+    useListingPhotos(item.images || []);
   const [houseNumber, setHouseNumber] = useState(item.houseNumber || "");
   const [building, setBuilding] = useState(item.building || "");
   const [landmark, setLandmark] = useState(item.landmark || "");
@@ -42,43 +41,6 @@ export default function EditItemScreen({ route, navigation }) {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
-
-  // ─── Image Picker ────────────────────────────────────────
-  const pickImages = async () => {
-    if (images.length >= MAX_IMAGES) {
-      Alert.alert("Limit Reached", `You can add up to ${MAX_IMAGES} photos.`);
-      return;
-    }
-
-    try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== "granted") {
-        Alert.alert("Permission Needed", "Please grant camera roll access.");
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: MAX_IMAGES - images.length,
-        quality: 0.7,
-        base64: true,
-      });
-
-      if (!result.canceled && result.assets) {
-        const newImages = result.assets.map(
-          (asset) => `data:image/jpeg;base64,${asset.base64}`
-        );
-        setImages((prev) => [...prev, ...newImages].slice(0, MAX_IMAGES));
-      }
-    } catch (error) {
-      Alert.alert("Error", "Failed to pick images.");
-    }
-  };
-
-  const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
-  };
 
   // ─── Validation ──────────────────────────────────────────
   const validate = () => {
@@ -102,7 +64,7 @@ export default function EditItemScreen({ route, navigation }) {
 
   // ─── Submit Update ───────────────────────────────────────
   const handleSubmit = async () => {
-    if (!validate()) return;
+    if (processing || loading || !validate()) return;
 
     setLoading(true);
     try {
@@ -226,6 +188,7 @@ export default function EditItemScreen({ route, navigation }) {
                 <Image source={{ uri }} style={styles.imagePreview} />
                 <TouchableOpacity
                   style={styles.removeImageBtn}
+                  disabled={loading || processing}
                   onPress={() => removeImage(index)}
                 >
                   <Text style={styles.removeImageText}>✕</Text>
@@ -233,14 +196,24 @@ export default function EditItemScreen({ route, navigation }) {
               </View>
             ))}
             {images.length < MAX_IMAGES && (
-              <TouchableOpacity style={styles.addImageBtn} onPress={pickImages}>
-                <Text style={styles.addImageIcon}>+</Text>
-                <Text style={styles.addImageLabel}>Add Photo</Text>
+              <TouchableOpacity
+                style={styles.addImageBtn}
+                onPress={pickImages}
+                disabled={loading || processing}
+              >
+                {processing ? (
+                  <ActivityIndicator accessibilityLabel="Preparing photos" />
+                ) : (
+                  <>
+                    <Text style={styles.addImageIcon}>+</Text>
+                    <Text style={styles.addImageLabel}>Add Photo</Text>
+                  </>
+                )}
               </TouchableOpacity>
             )}
           </ScrollView>
-          {errors.images && (
-            <Text style={styles.errorText}>{errors.images}</Text>
+          {(photoError || (!images.length && errors.images)) && (
+            <Text style={styles.errorText}>{photoError || errors.images}</Text>
           )}
         </View>
 
@@ -302,9 +275,9 @@ export default function EditItemScreen({ route, navigation }) {
 
         {/* ─── Submit ─────────────────────────────────────── */}
         <TouchableOpacity
-          style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
+          style={[styles.submitBtn, (loading || processing) && styles.submitBtnDisabled]}
           onPress={handleSubmit}
-          disabled={loading}
+          disabled={loading || processing}
           activeOpacity={0.8}
         >
           {loading ? (
