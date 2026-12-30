@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -14,14 +14,13 @@ import {
   Switch,
 } from "react-native";
 import useListingPhotos, { MAX_IMAGES } from "../../utils/useListingPhotos";
-import { AuthContext } from "../../context/AuthContext";
+import { prepareListing } from "../../utils/listingForm";
 import client from "../../api/client";
 import SuccessModal from "../../components/SuccessModal";
 import { colors } from "../../theme";
 
 export default function EditItemScreen({ route, navigation }) {
   const { item } = route.params;
-  const { user } = useContext(AuthContext);
 
   // ─── Form State (pre-filled from item) ───────────────────
   const [name, setName] = useState(item.name || "");
@@ -42,47 +41,17 @@ export default function EditItemScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
 
-  // ─── Validation ──────────────────────────────────────────
-  const validate = () => {
-    const newErrors = {};
-    if (!name.trim()) newErrors.name = "Item name is required";
-    if (
-      !worth.trim() ||
-      !Number.isFinite(Number(worth)) ||
-      Number(worth) < 0
-    ) {
-      newErrors.worth = "Enter a valid item worth in rupees";
-    }
-    if (images.length === 0) newErrors.images = "At least one photo is required";
-    if (!city.trim()) newErrors.city = "City is required";
-    if (!state.trim()) newErrors.state = "State is required";
-    if (!pincode.trim()) newErrors.pincode = "Pincode is required";
-    if (!phone.trim()) newErrors.phone = "Phone number is required";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  // ─── Submit Update ───────────────────────────────────────
   const handleSubmit = async () => {
-    if (processing || loading || !validate()) return;
+    if (processing || loading) return;
+    const { errors: validationErrors, payload } = prepareListing({
+      name, description, worth, images, phone, houseNumber, building, landmark,
+      city, state, pincode, isForExchange,
+    });
+    setErrors(validationErrors);
+    if (!payload) return;
 
     setLoading(true);
     try {
-      const payload = {
-        name: name.trim(),
-        description: description.trim(),
-        worth: Number(worth),
-        images,
-        phone: phone.trim(),
-        houseNumber: houseNumber.trim(),
-        building: building.trim(),
-        landmark: landmark.trim(),
-        city: city.trim(),
-        state: state.trim(),
-        pincode: pincode.trim(),
-        isForExchange,
-      };
-
       const { data } = await client.put(`/items/${item._id}`, payload);
 
       if (data.success) {

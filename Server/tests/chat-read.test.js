@@ -86,3 +86,36 @@ test("messages sharing a timestamp have stable page boundaries", async () => {
   const pages = await Promise.all([request(path + 1), request(path + 2)]);
   assert.deepEqual(pages.flatMap(p => p.messages.map(m => m._id)), batch.map(m => m.id).sort().reverse());
 });
+
+test("chat list reads incoming counts once for all visible chats in recency order", async () => {
+  const viewer = new mongoose.Types.ObjectId();
+  const visible = await Chat.create(Array.from({ length: 6 }, (_, i) => ({
+    participants: [viewer, sender],
+    lastMessage: { timestamp: new Date(10000 - i * 1000) },
+  })));
+  await Message.create([
+    { chat: visible[0].id, sender, text: "First" },
+    { chat: visible[0].id, sender, text: "Second" },
+    { chat: visible[1].id, sender: viewer, text: "Mine" },
+    { chat: visible[2].id, sender, seen: true, text: "Seen" },
+    { chat: visible[4].id, sender, text: "Incoming" },
+    { chat: chat.id, sender, text: "Unrelated" },
+  ]);
+
+  const operations = [];
+  const debug = mongoose.get("debug");
+  mongoose.set("debug", (collection, method) => {
+    if (collection === Message.collection.name) operations.push(method);
+  });
+  try {
+    assert.deepEqual((await request("/", undefined, new mongoose.Types.ObjectId())).chats, []);
+    assert.deepEqual(operations, []);
+    const { chats } = await request("/", undefined, viewer);
+    assert.deepEqual(chats.map(c => c._id), visible.map(c => c.id));
+    assert.deepEqual(chats.map(c => c.unreadCount), [2, 0, 0, 0, 1, 0]);
+    assert.deepEqual(operations, ["aggregate"]);
+  } finally {
+    mongoose.set("debug", debug);
+  }
+  assert.equal((await request("/unread-count", undefined, viewer)).unreadCount, 3);
+});

@@ -51,6 +51,8 @@ app.use((req, res, next) => {
 
 // ─── Health Check ──────────────────────────────────────────
 
+// Public. No parameters. Returns process status, timestamp and uptime without checking the database.
+// The global origin policy can still reject the probe with 403.
 app.get("/health", (req, res) => {
   res.json({
     status: "ok",

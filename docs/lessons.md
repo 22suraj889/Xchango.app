@@ -97,3 +97,13 @@ Run the launcher tests and repeat login and two-way chat on a custom port. After
 Accepting an exchange created a chat and an in-app alert but never emailed the requester. Queue delivery in the winning acceptance update, use the saved item names after listing deletion and check the verified requester before sending. Keep delivery updates out of seven-day history timestamps.
 
 Run exchange-email.test.js and exchange-concurrency.test.js against local MongoDB. Replaying acceptance must yield one requester email. Simulate a lost provider receipt, restart the worker and expect an identical retry with one delivery key. Rejection and unverified accounts must send nothing.
+
+## 2026-12-30 — XC-007 chat list and listing refresh
+
+The chat list issued one unread query per conversation. Group incoming unseen messages by participant-visible chat ID, cast the sender comparison to ObjectId and map counts back in the original order. In chat-read.test.js expect one aggregation for six chats, zero for an empty list, and no counts for outgoing, seen or unrelated messages.
+
+My Items fetched on mount and had a separate focus listener. Use a single focus effect and keep pull-to-refresh. Check one load when entering and after returning from Edit, plus one per manual refresh.
+
+## 2026-12-30 — XC-007 Android photo selection
+
+A diagnostic screenshot appeared before the intended large photo in Recent. Keep captures outside shared media and verify the selected thumbnail against the fixture before reporting size-specific results. A saved screenshot proves the listing flow only.

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
   Text,
@@ -34,17 +35,12 @@ export default function MyItemsScreen({ navigation }) {
     }
   }, []);
 
-  useEffect(() => {
-    fetchMyItems();
-  }, [fetchMyItems]);
-
-  // Re-fetch when screen comes back into focus (e.g. after editing)
-  useEffect(() => {
-    const unsubscribe = navigation.addListener("focus", () => {
+  // Focus covers both first display and returning from an edit.
+  useFocusEffect(
+    useCallback(() => {
       fetchMyItems();
-    });
-    return unsubscribe;
-  }, [navigation, fetchMyItems]);
+    }, [fetchMyItems])
+  );
 
   const handleDelete = (itemId, itemName) => {
     if (Platform.OS === "web") {

@@ -1,3 +1,4 @@
+const { Types } = require("mongoose");
 const { Chat, Message } = require("./chat.model");
 
 // ─── Get User's Chats ──────────────────────────────────────
@@ -12,21 +13,24 @@ const getChats = async (req, res, next) => {
       .sort({ "lastMessage.timestamp": -1 })
       .lean();
 
-    // Add unread count for each chat
-    const chatsWithUnread = await Promise.all(
-      chats.map(async (chat) => {
-        const unreadCount = await Message.countDocuments({
-          chat: chat._id,
-          sender: { $ne: req.user.userId },
+    if (!chats.length) return res.json({ success: true, chats });
+
+    // Count only this user's chats in one query. Aggregation does not cast JWT strings.
+    const counts = await Message.aggregate([
+      {
+        $match: {
+          chat: { $in: chats.map(chat => chat._id) },
+          sender: { $ne: new Types.ObjectId(req.user.userId) },
           seen: false,
-        });
-        return { ...chat, unreadCount };
-      })
-    );
+        },
+      },
+      { $group: { _id: "$chat", count: { $sum: 1 } } },
+    ]);
+    const unread = new Map(counts.map(row => [String(row._id), row.count]));
 
     res.json({
       success: true,
-      chats: chatsWithUnread,
+      chats: chats.map(chat => ({ ...chat, unreadCount: unread.get(String(chat._id)) ?? 0 })),
     });
   } catch (error) {
     next(error);
