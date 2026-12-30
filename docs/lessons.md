@@ -91,3 +91,9 @@ Run signup-browser.cjs in development and simulated production. Advancing the br
 The phone setup instructions required editing the emulator address in source despite an existing API override. Use the session-only device launcher and derive chat from the same API URL. When multiple private adapters exist, choose the reachable adapter explicitly. Use Android USB reverse on untrusted Wi-Fi.
 
 Run the launcher tests and repeat login and two-way chat on a custom port. After token expiry, expect one refresh, a new authenticated socket and one copy of the missed message. Confirm physical phone reachability separately from emulator results.
+
+## 2026-12-30 — XC-005 exchange acceptance email
+
+Accepting an exchange created a chat and an in-app alert but never emailed the requester. Queue delivery in the winning acceptance update, use the saved item names after listing deletion and check the verified requester before sending. Keep delivery updates out of seven-day history timestamps.
+
+Run exchange-email.test.js and exchange-concurrency.test.js against local MongoDB. Replaying acceptance must yield one requester email. Simulate a lost provider receipt, restart the worker and expect an identical retry with one delivery key. Rejection and unverified accounts must send nothing.

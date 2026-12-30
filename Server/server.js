@@ -4,6 +4,7 @@ const { Server } = require("socket.io");
 const app = require("./app");
 const connectDB = require("./config/db");
 const { PORT } = require("./config/env");
+const { startEmailWorker } = require("./modules/exchanges/acceptanceEmail");
 const { initChatSocket, socketOptions } = require("./modules/chats/chat.socket");
 
 // ─── Create HTTP Server ────────────────────────────────────
@@ -26,6 +27,7 @@ const start = async () => {
   try {
     // Connect to MongoDB
     await connectDB();
+    startEmailWorker();
 
     // Start listening
     server.listen(PORT, () => {

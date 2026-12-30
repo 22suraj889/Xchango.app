@@ -25,6 +25,16 @@ const exchangeSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    // Only new acceptances enqueue mail. Keep dispatch details out of API responses.
+    acceptanceEmail: {
+      select: false,
+      type: new mongoose.Schema({
+        state: { type: String, enum: ["queued", "sending", "retry", "sent", "failed", "skipped"] },
+        attempts: Number,
+        nextAt: Date,
+        expiresAt: Date,
+      }, { _id: false }),
+    },
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -45,6 +55,7 @@ const exchangeSchema = new mongoose.Schema(
 exchangeSchema.index({ owner: 1, status: 1 });
 exchangeSchema.index({ requester: 1, status: 1 });
 exchangeSchema.index({ createdAt: 1 });
+exchangeSchema.index({ "acceptanceEmail.nextAt": 1 }, { sparse: true });
 
 const Exchange = mongoose.model("Exchange", exchangeSchema);
 

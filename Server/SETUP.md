@@ -97,6 +97,16 @@ node Server/tests/signup-browser.cjs production
 
 The production-mode browser test uses synthetic credentials, intercepted provider requests and stubbed geocoding. It temporarily allows the local Expo origin in the test process only.
 
+## Exchange acceptance email
+
+Production uses the existing `RESEND_API_KEY` and `OTP_EMAIL_FROM` settings. Configure both before accepting exchanges. SMS settings are independent. Development and test environments send no acceptance email. Exchanges accepted without the email settings are not queued for later delivery.
+
+Only the winning acceptance queues mail. The server checks the requester's verified email address before sending a plain-text message with both item names. Rejections and repeated acceptance requests do not create a second message. Delivery runs separately from chat and in-app notifications.
+
+The API checks pending work at startup and every 30 seconds. Temporary failures use delays of 1, 2, 4 and 8 minutes, with at most five attempts within 12 hours. Retries reuse the same [Resend idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys) for the exchange. A sent state means the provider acknowledged the request. It does not confirm inbox delivery.
+
+Run `node --test Server/tests/exchange-email.test.js Server/tests/exchange-concurrency.test.js` from the repository root with local MongoDB. These tests simulate the provider. For a live check, use an approved test requester with a verified address, accept once as the owner and confirm one message in the requester's inbox after replaying the acceptance.
+
 ## Browser sessions
 
 Deploy the API and website together on HTTPS under the same site, for example `app.example.com` and `api.example.com`. Use a dedicated API host or a trusted same-origin reverse proxy. Set `NODE_ENV=production`, `ALLOWED_ORIGINS=https://app.example.com` and `EXPO_PUBLIC_API_URL=https://api.example.com/api`. Forward Origin, cookies, Set-Cookie and WebSocket upgrades. Use matching localhost hostnames for development.

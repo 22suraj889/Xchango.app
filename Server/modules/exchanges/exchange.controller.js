@@ -1,4 +1,5 @@
 const Exchange = require("./exchange.model");
+const { queueEmail, dispatchEmail } = require("./acceptanceEmail");
 const Item = require("../items/item.model");
 const Chat = require("../chats/chat.model").Chat;
 const { createNotification } = require("../notifications/notification.controller");
@@ -65,6 +66,8 @@ const finishPending = async (exchange, status) => {
     const offered = pair.find(item => item._id.equals(exchange.offeredItem));
     changes.requestedItemName = exchange.requestedItemName || requested.name;
     changes.offeredItemName = exchange.offeredItemName || offered.name;
+    const job = queueEmail();
+    if (job) changes.acceptanceEmail = job;
   }
 
   const updated = await Exchange.findOneAndUpdate(
@@ -233,6 +236,9 @@ const acceptRequest = async (req, res, next) => {
         error: "The exchange is no longer pending or its items are unavailable.",
       });
     }
+
+    // Delivery is independent of chat creation and the HTTP response.
+    dispatchEmail(accepted._id);
 
     // Create a chat between the two users
     const chat = new Chat({
