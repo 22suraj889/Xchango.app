@@ -110,8 +110,7 @@ export const AuthProvider = ({ children }) => {
    */
   const needsProfileCompletion = () => {
     if (!user) return false;
-    // Check if phone is missing
-    if (!user.phone) return true;
+    if (!user.phone || (user.googleId && user.phoneVerified !== true)) return true;
     // Check if location is default [0, 0]
     const coords = user.location?.coordinates;
     if (!coords) return true;

@@ -92,6 +92,8 @@ DISTANCE_MATRIX_GEOCODING_URL=
 
 Start MongoDB locally, or replace `MONGODB_URI` with a MongoDB Atlas URI.
 
+For Google sign-in, set `EXPO_PUBLIC_GOOGLE_CLIENT_ID` in `Client/.env.local` to the same public Web client ID as `GOOGLE_CLIENT_ID` on the server. See [Google sign-in setup](Server/SETUP.md#google-sign-in) for the local origin and tests.
+
 ### 3. Install and start the backend
 
 ```bash

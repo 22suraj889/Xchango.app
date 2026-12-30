@@ -1,4 +1,6 @@
 const User = require("./auth.model");
+const { randomBytes } = require("node:crypto");
+const env = require("../../config/env");
 const {
   generateRefreshToken,
   verifyRefreshToken,
@@ -320,13 +322,17 @@ const login = async (req, res, next) => {
 
 const googleAuth = async (req, res, next) => {
   try {
-    const { idToken } = req.body;
+    const idToken = req.body?.idToken;
 
-    if (!idToken) {
+    if (typeof idToken !== "string" || !idToken.trim()) {
       return res.status(400).json({
         success: false,
         error: "Google ID token is required.",
       });
+    }
+
+    if (!env.GOOGLE_CLIENT_ID?.trim()) {
+      return res.status(503).json({ success: false, error: "Google sign-in unavailable." });
     }
 
     let googleUser;
@@ -346,10 +352,11 @@ const googleAuth = async (req, res, next) => {
           error: "Please use your existing sign-in method.",
         });
       }
+      // Leave room for a separator and 12 random hex characters in the 30-character field.
+      const stem = googleUser.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_/, "").slice(0, 17).replace(/_$/, "") || "member";
       user = new User({
-        username: googleUser.name.replace(/\s+/g, "_").toLowerCase() +
-          "_" +
-          Math.floor(Math.random() * 1000),
+        username: stem + "_" + randomBytes(6).toString("hex"),
         email: googleUser.email,
         emailVerified: true,
         googleId: googleUser.googleId,

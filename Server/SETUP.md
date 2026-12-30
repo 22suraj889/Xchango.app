@@ -58,6 +58,15 @@ curl http://localhost:5000/health
 4. Configure CORS for your mobile app domain in production
 5. Set strong JWT secrets in production
 
+## Google sign-in
+
+1. Use a Google OAuth **Web application** client. For local web development, register `http://localhost:8081` as an authorized JavaScript origin and as the redirect URI used by the app. Open the app at this exact origin. Set matching HTTPS origins for deployment.
+2. Set `GOOGLE_CLIENT_ID` on the server and `EXPO_PUBLIC_GOOGLE_CLIENT_ID` in `Client/.env.local` to the same **public client ID**. Set the public variable in the build environment for published bundles. Never put a client secret in Expo. Restart the API and Expo after configuration changes.
+3. If the consent screen is in testing, use an approved test account. Check both login and signup. A new identity needs phone verification and an address. Returning users with a completed profile should see Home. An existing password account cannot be linked by email alone.
+4. For local regression testing, use the same Playwright and MongoDB prerequisites as the signup checks below. Run `node --test Server/tests/google-auth.test.js` and `node Server/tests/google-browser.cjs` from the project root. The browser test intercepts Google requests, uses a disposable database and stubs verification and geocoding. Test real consent separately.
+
+This setup covers web. Test native redirects and OAuth credentials with the appropriate Android and iOS development builds before release. See [Google token verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) and [Expo Google authentication](https://docs.expo.dev/guides/google-authentication/).
+
 ## Production OTP delivery
 
 Set these four variables in the **server** secret manager, in addition to the production settings above. Never put them in the Expo client, source control, or a shared spreadsheet.

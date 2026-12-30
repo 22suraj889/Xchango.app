@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect } from "react";
+import React, { useState, useContext } from "react";
 import {
   View,
   Text,
@@ -9,16 +9,10 @@ import {
   Alert,
   ScrollView,
 } from "react-native";
-import * as Google from "expo-auth-session/providers/google";
-import * as WebBrowser from "expo-web-browser";
+import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
 import { colors } from "../../theme";
-
-WebBrowser.maybeCompleteAuthSession();
-
-const GOOGLE_CLIENT_ID =
-  "505460267737-bfp8hag9g7k17aurghucp43rt9lt0ltk.apps.googleusercontent.com";
 
 export default function SignupScreen({ navigation }) {
   // ── Form fields ──
@@ -56,20 +50,7 @@ export default function SignupScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  const { signup, googleLogin } = useContext(AuthContext);
-
-  // ── Google Auth ──
-  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    clientId: GOOGLE_CLIENT_ID,
-  });
-
-  useEffect(() => {
-    if (response?.type === "success") {
-      handleGoogleSignup(response.params.id_token);
-    } else if (response?.type === "error") {
-      Alert.alert("Error", "Google sign-in failed. Please try again.");
-    }
-  }, [response]);
+  const { signup } = useContext(AuthContext);
 
   const handleChange = (key, value) => {
     setFormData({ ...formData, [key]: value });
@@ -197,17 +178,7 @@ export default function SignupScreen({ navigation }) {
     }
   };
 
-  // ── Google ──
-  const handleGoogleSignup = async (idToken) => {
-    setGoogleLoading(true);
-    const result = await googleLogin(idToken);
-    setGoogleLoading(false);
-    if (!result.success) {
-      Alert.alert("Google Sign-Up Failed", result.error);
-    }
-  };
-
-  const canSubmit = emailVerified && phoneVerified && !loading;
+  const canSubmit = emailVerified && phoneVerified && !loading && !googleLoading;
 
   return (
     <ScrollView 
@@ -431,23 +402,11 @@ export default function SignupScreen({ navigation }) {
         <View style={styles.dividerLine} />
       </View>
 
-      <TouchableOpacity
-        style={styles.googleButton}
-        onPress={() => promptAsync()}
-        disabled={!request || loading || googleLoading}
-      >
-        {googleLoading ? (
-          <ActivityIndicator color="#333" />
-        ) : (
-          <>
-            <Text style={styles.googleIcon}>G</Text>
-            <Text style={styles.googleButtonText}>Continue with Google</Text>
-          </>
-        )}
-      </TouchableOpacity>
+      <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
 
       <TouchableOpacity
         style={styles.link}
+        disabled={loading || googleLoading}
         onPress={() => navigation.goBack()}
       >
         <Text style={styles.linkText}>Already have an account? Login</Text>
@@ -570,27 +529,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 14,
     fontWeight: "600",
-  },
-  googleButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 15,
-    borderRadius: 8,
-  },
-  googleIcon: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#4285F4",
-    marginRight: 10,
-  },
-  googleButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: colors.text,
   },
   link: {
     marginTop: 20,

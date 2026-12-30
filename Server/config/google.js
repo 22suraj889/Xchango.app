@@ -16,7 +16,8 @@ const verifyGoogleToken = async (idToken) => {
 
   const payload = ticket.getPayload();
 
-  if (!payload?.sub || payload.email_verified !== true || !payload.email?.trim() ||
+  if (typeof payload?.sub !== "string" || !payload.sub.trim() ||
+      payload.email_verified !== true || typeof payload.email !== "string" || !payload.email.trim() ||
       payload.aud !== GOOGLE_CLIENT_ID) {
     throw new Error("Invalid Google identity.");
   }
@@ -24,7 +25,7 @@ const verifyGoogleToken = async (idToken) => {
   return {
     googleId: payload.sub,
     email: payload.email.trim().toLowerCase(),
-    name: payload.name || payload.email.split("@")[0],
+    name: typeof payload.name === "string" && payload.name.trim() ? payload.name : "member",
     picture: payload.picture || "",
   };
 };

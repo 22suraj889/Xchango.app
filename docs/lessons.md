@@ -45,3 +45,11 @@ From Client, run npm ci, both full and production npm audits, npm ls --all and n
 The development-only store could not support production verification across server processes. Keep terminal codes local. In production, reserve one challenge per normalized destination, activate it only after a provider receipt, and consume its scoped digest atomically. Run otp-delivery.test.js and otp-state.test.js. Missing settings must return 503, failed delivery must leave no usable code, and concurrent verification must have only one winner.
 
 Phone delivery failures were invisible on web with native alerts. Keep inline status and error text for both channels. Run signup-browser.cjs in both modes. Development must make zero outbound provider calls even when keys are set. A simulated MSG91 rejection must show a safe error, then a corrected number must allow signup and login. Verify actual receipt separately after credentials are configured.
+
+## 2026-12-30 — XC-002 Google sign-in and profile recovery
+
+Login and signup hardcoded the public ID separately and relied on native alerts for web failures. Keep one shared component and align the public Expo client ID with the server audience. With no ID, both screens must explain why Google is unavailable and keep password access. Check both real popups reach the intended Google sign-in page without treating that as completed consent.
+
+Long provider names exceeded the username limit. Bound the generated stem and leave room for a random suffix. Never use the email address to link a different Google subject. Run google-auth.test.js for long and absent names, matching subject and conflicting email.
+
+A stored phone number alone was treated as verified, while address-only profile recovery resubmitted a verified phone without proof. Require explicit verification on Google accounts, omit unchanged verified phone fields from address-only submissions and allow exit during setup. Run google-browser.cjs with a configured local web client to verify simulated consent, denial, OTP completion, reload, sign-out, conflict, return and address-only recovery.
