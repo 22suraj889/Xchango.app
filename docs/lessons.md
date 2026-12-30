@@ -85,3 +85,9 @@ Compare the same large photo through the old and new upload paths. Decode the st
 Signup offered an immediate repeat send during the server cooldown. Track a deadline per channel and destination, respect the API retry interval and keep verification available while waiting. A successful resend must clear the previous code.
 
 Run signup-browser.cjs in development and simulated production. Advancing the browser clock alone must still produce a server 429. On Android, expire an email challenge and reject SMS in the isolated fixture. Expect a corrected number and a fresh email code after the cooldown to complete one signup.
+
+## 2026-12-30 — XC-014 device connections
+
+The phone setup instructions required editing the emulator address in source despite an existing API override. Use the session-only device launcher and derive chat from the same API URL. When multiple private adapters exist, choose the reachable adapter explicitly. Use Android USB reverse on untrusted Wi-Fi.
+
+Run the launcher tests and repeat login and two-way chat on a custom port. After token expiry, expect one refresh, a new authenticated socket and one copy of the missed message. Confirm physical phone reachability separately from emulator results.

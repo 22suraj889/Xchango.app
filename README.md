@@ -128,13 +128,35 @@ npm run web
 
 ## Device API Configuration
 
-The client API URL is configured in `Client/src/api/client.js`.
+Start the API in `Server` with `npm start`. Run the commands below in `Client` with any previous Expo process stopped. The device launcher sets the API address for that Expo session only, overriding `EXPO_PUBLIC_API_URL` without editing your environment files. Socket.IO uses the same host and port without the final `/api`.
 
-- Web: `http://localhost:5000/api`
-- Android emulator: `http://10.0.2.2:5000/api`
-- Physical phone: replace `10.0.2.2` with the server computer's LAN IP, for example `http://192.168.1.20:5000/api`
+### Phone on trusted Wi-Fi
 
-The device and development server must be able to reach one another. Restart Expo after changing the API URL.
+Connect the computer and phone to the same trusted network. Use test accounts only because local development uses HTTP. Run `npm run start:device` and scan the Expo QR code. If multiple adapters are listed, choose the computer's Wi-Fi IPv4 address. For example, if it is 192.168.1.20, run
+
+```bash
+npm run start:device -- --host-ip 192.168.1.20
+```
+
+Open `http://192.168.1.20:5000/health` on the phone using your actual address. If unreachable, check the network for client isolation or use USB on Android. Keep firewall protection enabled. For a different API port, append `--api-port 5014` and use the same port in the health check.
+
+### Android over USB
+
+Connect one authorized Android device with USB debugging enabled. With Expo Go installed and Android platform tools on your PATH, run
+
+```bash
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:5000 tcp:5000
+npm run start:device -- --usb
+```
+
+Open `exp://127.0.0.1:8081` in Expo Go. Repeat the reverse commands after reconnecting the cable. If you changed the API port, replace both occurrences of 5000 with that port and pass it to the launcher. Remove the mappings when finished with `adb reverse --remove tcp:5000` and `adb reverse --remove tcp:8081`.
+
+### Verify and switch back
+
+Sign in with a test account, open a chat and exchange messages with a second account. Reconnect and confirm any missed messages arrive once. Sign out before switching servers. Restart Expo normally with `npm start` for the Android emulator (`http://10.0.2.2:5000/api`) or `npm run web` for the browser (`http://localhost:5000/api`).
+
+For a hosted backend or a release build, set `EXPO_PUBLIC_API_URL` to the full HTTPS endpoint, such as `https://api.example.com/api`, before starting Expo normally or building. This value is public. Keep secrets out of it. The API host must also route `/socket.io/` and support WebSocket upgrades.
 
 ## API Overview
 
