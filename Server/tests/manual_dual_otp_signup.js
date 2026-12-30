@@ -33,8 +33,8 @@ async function run() {
   const email = "test_otp@example.com";
   const otp = "123456";
 
-  storeOTP(phone, otp);
-  storeOTP(email, otp);
+  storeOTP("signup-phone", phone, otp);
+  storeOTP("signup-email", email, otp);
 
   // 2. Verify Phone
   console.log("Step 1: Verifying Phone OTP...");

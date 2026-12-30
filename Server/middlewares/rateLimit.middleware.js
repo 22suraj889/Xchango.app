@@ -16,7 +16,7 @@ const rateLimit = (maxRequests = 10, windowMs = 60 * 1000) => {
         requests.delete(key);
       }
     }
-  }, 5 * 60 * 1000);
+  }, 5 * 60 * 1000).unref();
 
   return (req, res, next) => {
     const key = req.ip;

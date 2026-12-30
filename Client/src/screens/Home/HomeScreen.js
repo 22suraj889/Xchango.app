@@ -22,18 +22,6 @@ import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
 
-// ─── Haversine distance (km) ───────────────────────────────
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const toRad = (v) => (v * Math.PI) / 180;
-  const R = 6371; // Earth radius km
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function getProfileLocation(user) {
   const coordinates = user?.location?.coordinates;
   if (!Array.isArray(coordinates) || coordinates.length !== 2) return null;
@@ -93,7 +81,7 @@ export default function HomeScreen({ navigation }) {
           initialFetchComplete.current = true;
         }
       } catch (err) {
-        console.log("Location error:", err);
+        console.log("Location error");
         if (!cancelled) {
           await fetchItems(null);
           initialFetchComplete.current = true;
@@ -139,7 +127,7 @@ export default function HomeScreen({ navigation }) {
         });
         setPagination(data.pagination || { page, hasMore: false });
       } catch (err) {
-        console.log("Error fetching items:", err);
+        console.log("Error fetching items");
         setError("Failed to load items");
       } finally {
         if (append) {
@@ -186,23 +174,9 @@ export default function HomeScreen({ navigation }) {
 
   // ─── Render Item Card ──────────────────────────────────────
   const renderItem = ({ item }) => {
-    // Calculate distance if we have user location and item has valid coords
-    let distanceText = null;
-    const itemCoords = item.location?.coordinates;
-    if (
-      location &&
-      itemCoords &&
-      itemCoords.length === 2 &&
-      (itemCoords[0] !== 0 || itemCoords[1] !== 0)
-    ) {
-      const km = haversineKm(
-        location.latitude,
-        location.longitude,
-        itemCoords[1], // lat
-        itemCoords[0]  // lng
-      );
-      distanceText = km < 1 ? `${Math.round(km * 1000)}m away` : `${km.toFixed(1)} km away`;
-    }
+    const distanceText = Number.isFinite(item.distanceKm)
+      ? item.distanceKm < 1 ? "Less than 1 km away" : `About ${item.distanceKm} km away`
+      : null;
 
     return (
       <TouchableOpacity

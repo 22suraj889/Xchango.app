@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect } from "react";
-import { getItem, setItem, deleteItem } from "../utils/storage";
-import client from "../api/client";
+import { getItem } from "../utils/storage";
+import client, { startSession, endSession, onSessionEnd, clearSession } from "../api/client";
 
 export const AuthContext = createContext();
 
@@ -23,21 +23,23 @@ export const AuthProvider = ({ children }) => {
           }
         }
       } catch (error) {
-        console.log("Failed to load user:", error.message);
+        if (error.response?.status === 401) await clearSession();
+        console.warn("Failed to load user");
       } finally {
         setIsLoading(false);
       }
     };
 
+    const unsubscribe = onSessionEnd(() => setUser(null));
     loadUser();
+    return unsubscribe;
   }, []);
 
   const login = async (email, password) => {
     try {
       const { data } = await client.post("/auth/login", { email, password });
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
+        await startSession(data);
         setUser(data.user);
         return { success: true };
       }
@@ -53,8 +55,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await client.post("/auth/signup", userData);
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
+        await startSession(data);
         setUser(data.user);
         return { success: true };
       }
@@ -70,8 +71,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await client.post("/auth/google", { idToken });
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
+        await startSession(data);
         setUser(data.user);
         return { success: true };
       }
@@ -98,21 +98,10 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = async () => {
-    try {
-      const refreshToken = await getItem("refreshToken");
-      await client.post("/auth/logout", { refreshToken });
-    } catch (error) {
-      console.log("Logout error:", error.message);
-    } finally {
-      await deleteItem("accessToken");
-      await deleteItem("refreshToken");
-      setUser(null);
-    }
-  };
+  const logout = endSession;
 
   const updateUser = (userData) => {
-    setUser((prev) => ({ ...prev, ...userData }));
+    setUser((prev) => prev && ({ ...prev, ...userData }));
   };
 
   /**

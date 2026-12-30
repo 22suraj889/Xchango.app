@@ -8,6 +8,23 @@ const {
 
 // ─── Get Items (paginated, with optional distance filter) ──
 
+// Public responses opt in to fields. Owners edit from /items/mine.
+function publicListing(item, lat, lng) {
+  const { _id, name, description, worth, images, city, state, status, isForExchange,
+    createdAt, updatedAt, owner } = item;
+  const listing = { _id, name, description, worth, images, city, state, status,
+    isForExchange, createdAt, updatedAt, address: [city, state].filter(Boolean).join(", "),
+    owner: owner && { _id: owner._id, username: owner.username, profilePicture: owner.profilePicture } };
+  const point = item.location?.coordinates;
+  if (lat != null && lng != null && point?.length === 2) {
+    const rad = Math.PI / 180;
+    const a = Math.sin((point[1] - lat) * rad / 2) ** 2 +
+      Math.cos(lat * rad) * Math.cos(point[1] * rad) * Math.sin((point[0] - lng) * rad / 2) ** 2;
+    listing.distanceKm = Math.round(12742 * Math.asin(Math.min(1, Math.sqrt(a))));
+  }
+  return listing;
+}
+
 const getItems = async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -78,7 +95,7 @@ const getItems = async (req, res, next) => {
 
     res.json({
       success: true,
-      items,
+      items: items.map(item => publicListing(item, lat, lng)),
       pagination: {
         page,
         limit,
@@ -136,10 +153,10 @@ const getMyItems = async (req, res, next) => {
 const getItemById = async (req, res, next) => {
   try {
     const item = await Item.findById(req.params.id)
-      .populate("owner", "username email profilePicture")
+      .populate("owner", "username profilePicture")
       .lean();
 
-    if (!item) {
+    if (!item || item.isForExchange === false || item.status === "EXCHANGED") {
       return res.status(404).json({
         success: false,
         error: "Item not found.",
@@ -148,7 +165,7 @@ const getItemById = async (req, res, next) => {
 
     res.json({
       success: true,
-      item,
+      item: publicListing(item),
     });
   } catch (error) {
     next(error);
@@ -228,7 +245,7 @@ const createItem = async (req, res, next) => {
         locationData = { type: "Point", coordinates: geocoded.coordinates };
       }
     } catch (geoError) {
-      console.warn("Geocoding failed, using default coordinates:", geoError.message);
+      console.warn("Geocoding failed, using default coordinates.");
     }
 
     // ── Create item ─────────────────────────────────────────

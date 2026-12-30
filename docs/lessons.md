@@ -17,3 +17,19 @@ Rejoining a Socket.IO room restored live delivery but skipped messages sent duri
 ## 2026-12-30 — XC-012 unread counts
 
 Only the initial history load marked messages seen. A blanket receipt could also clear later arrivals. Acknowledge received incoming IDs while the chat is focused and foregrounded. Scope updates to the participant, conversation and sender. Run `node --test Server/tests/chat-read.test.js` and the browser check. Both counts should stay at one for a message received on Home and return to zero on reopening. In the browser test, select visible drawer entries to avoid matching hidden stack headings.
+
+## 2026-12-30 — XC-002 production configuration and identity
+
+Development defaults and unrestricted origins also applied to deployment. Set production mode explicitly, require independent secrets and exact HTTPS origins, and share the origin policy across HTTP and socket handshakes. In security.test.js expect startup to reject missing or reused keys and requests from unapproved browser origins to return 403.
+
+OTP proofs could cross purposes and Google email matching alone was insufficient. Bind each proof to purpose and account, require verified Google audience and subject, and disable mock delivery outside development. In security-auth.test.js expect wrong-purpose proofs to fail and production mock requests to return 503 without logging codes.
+
+## 2026-12-30 — XC-002 session rotation
+
+Independent client retries and non-atomic token replacement conflicted across sessions. Share one refresh per client session, conditionally replace only the presented digest, and clear local state even if logout is offline. Run security-session.test.js with local MongoDB. Two refreshes of the same token must yield one success and one rejection. A second device must still refresh after the first logs out.
+
+## 2026-12-30 — XC-002 data boundaries
+
+Returning full listing documents exposed pickup and contact details. Use the public allowlist for feed and detail, keep editing fields on the owner route, and omit private inputs from error responses and logs. In security.test.js expect coarse addresses and rounded distances on public results, full editing data on mine, and no echoed query or invalid JSON contents.
+
+Typing notifications lacked a joined-room check. Require validated room membership and end socket transport when the access token expires. Verify no typing event before joining, then verify live chat, offline recovery and unread counts in chat-browser.cjs.

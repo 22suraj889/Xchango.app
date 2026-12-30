@@ -7,12 +7,46 @@ const app = express();
 
 // ─── Core Middleware ───────────────────────────────────────
 
-// CORS — allow all origins for mobile app (tighten in production)
-app.use(cors());
+const { origins, allowsOrigin } = require("./config/env");
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  if (!allowsOrigin(req.headers.origin)) {
+    return res.status(403).json({ success: false, error: "Origin not allowed." });
+  }
+  next();
+});
+app.use(cors({ origin: origins }));
 
-// Parse JSON bodies (limit to 30MB for image data)
-app.use(express.json({ limit: "30mb" }));
-app.use(express.urlencoded({ limit: "30mb", extended: true }));
+// Only item writes carry large base64 image arrays.
+const parseUpload = express.json({ limit: "30mb" });
+const parseJson = express.json({ limit: "64kb" });
+app.use((req, res, next) => {
+  const upload = (req.method === "POST" && /^\/api\/items\/?$/.test(req.path)) ||
+    (req.method === "PUT" && /^\/api\/items\/[a-f0-9]{24}\/?$/i.test(req.path));
+  (upload ? parseUpload : parseJson)(req, res, next);
+});
+
+function validField([key, value]) {
+  if (!/^[a-z][a-z0-9_]*$/i.test(key)) return false;
+  if (key === "images" || key === "messageIds") {
+    return Array.isArray(value) && value.every(entry => typeof entry === "string");
+  }
+  if (key === "location") {
+    const point = value?.coordinates;
+    return Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
+      Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
+  }
+  return value === null || ["string", "number", "boolean"].includes(typeof value);
+}
+app.use((req, res, next) => {
+  req.body ??= {};
+  if (Array.isArray(req.body) || !Object.entries(req.body).every(validField) ||
+      Object.values(req.query).some(value => typeof value !== "string")) {
+    return res.status(400).json({ success: false, error: "Invalid request fields." });
+  }
+  next();
+});
 
 // ─── Health Check ──────────────────────────────────────────
 
@@ -33,7 +67,7 @@ app.use("/api", routes);
 app.use((req, res) => {
   res.status(404).json({
     success: false,
-    error: `Route ${req.method} ${req.originalUrl} not found.`,
+    error: "Route not found.",
   });
 });
 

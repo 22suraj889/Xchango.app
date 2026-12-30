@@ -1,5 +1,7 @@
 const express = require("express");
 const router = express.Router();
+const rateLimit = require("../../middlewares/rateLimit.middleware");
+const otpLimiter = rateLimit(10, 60 * 1000);
 const auth = require("../../middlewares/auth.middleware");
 const {
   getProfile,
@@ -17,11 +19,11 @@ router.use(auth);
 
 router.get("/me", getProfile);
 router.put("/update-username", updateUsername);
-router.post("/send-email-update-otp", sendEmailUpdateOtp);
-router.put("/update-email", updateEmail);
-router.post("/send-phone-update-otp", sendPhoneUpdateOtp);
-router.put("/update-phone", updatePhone);
+router.post("/send-email-update-otp", otpLimiter, sendEmailUpdateOtp);
+router.put("/update-email", otpLimiter, updateEmail);
+router.post("/send-phone-update-otp", otpLimiter, sendPhoneUpdateOtp);
+router.put("/update-phone", otpLimiter, updatePhone);
 router.put("/update-address", updateAddress);
-router.put("/complete-profile", completeProfile);
+router.put("/complete-profile", otpLimiter, completeProfile);
 
 module.exports = router;

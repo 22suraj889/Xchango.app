@@ -334,8 +334,8 @@ const getActiveExchanges = async (req, res, next) => {
       ],
       status: "PENDING",
     })
-      .populate("requestedItem", "name images worth address")
-      .populate("offeredItem", "name images worth address")
+      .populate("requestedItem", "name images worth city state")
+      .populate("offeredItem", "name images worth city state")
       .populate("requester", "username profilePicture")
       .populate("owner", "username profilePicture")
       .sort({ createdAt: -1 })
@@ -365,8 +365,8 @@ const getExchangeHistory = async (req, res, next) => {
       status: { $in: ["ACCEPTED", "DELETED"] },
       updatedAt: { $gte: oneWeekAgo },
     })
-      .populate("requestedItem", "name images worth address")
-      .populate("offeredItem", "name images worth address")
+      .populate("requestedItem", "name images worth city state")
+      .populate("offeredItem", "name images worth city state")
       .populate("requester", "username profilePicture")
       .populate("owner", "username profilePicture")
       .sort({ updatedAt: -1 })

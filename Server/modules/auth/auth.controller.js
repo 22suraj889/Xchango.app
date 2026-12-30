@@ -7,8 +7,9 @@ const {
   generateAccessToken,
 } = require("../../config/jwt");
 const { verifyGoogleToken } = require("../../config/google");
-const { hashToken, compareToken } = require("../../utils/token.util");
+const { hashToken } = require("../../utils/token.util");
 const {
+  otpUnavailable,
   generateOTP,
   storeOTP,
   verifyOTP,
@@ -20,22 +21,30 @@ const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
 /**
  * Helper: generate token pair and store hashed refresh token on user.
  */
-const generateTokenPair = async (user) => {
+const generateTokenPair = async (user, currentToken) => {
   const payload = { userId: user._id, email: user.email };
 
   const accessToken = generateAccessToken(payload);
   const refreshToken = generateRefreshToken(payload);
 
-  // Hash and store the refresh token
-  const hashedRefresh = await hashToken(refreshToken);
-  user.refreshTokens.push(hashedRefresh);
-
-  // Keep max 5 refresh tokens (oldest removed first)
-  if (user.refreshTokens.length > 5) {
-    user.refreshTokens = user.refreshTokens.slice(-5);
+  const digest = hashToken(refreshToken);
+  if (user.isNew) {
+    user.refreshTokens = [digest];
+    await user.save();
+  } else if (currentToken) {
+    // A concurrent refresh or logout must make this rotation fail.
+    const result = await User.updateOne(
+      { _id: user._id, refreshTokens: hashToken(currentToken) },
+      { $set: { "refreshTokens.$": digest } }
+    );
+    if (result.modifiedCount !== 1) return null;
+  } else {
+    const result = await User.updateOne(
+      { _id: user._id },
+      { $push: { refreshTokens: { $each: [digest], $slice: -5 } } }
+    );
+    if (result.matchedCount !== 1) throw new Error("Account unavailable.");
   }
-
-  await user.save();
 
   return { accessToken, refreshToken };
 };
@@ -44,6 +53,7 @@ const generateTokenPair = async (user) => {
 
 const sendOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { phone } = req.body;
 
     if (!phone) {
@@ -53,7 +63,7 @@ const sendOtpHandler = async (req, res, next) => {
     }
 
     const code = generateOTP();
-    storeOTP(phone, code);
+    storeOTP("signup-phone", phone, code);
     await sendOTP(phone, code);
 
     res.json({
@@ -67,6 +77,7 @@ const sendOtpHandler = async (req, res, next) => {
 
 const sendEmailOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { email } = req.body;
 
     if (!email) {
@@ -84,7 +95,7 @@ const sendEmailOtpHandler = async (req, res, next) => {
     }
 
     const code = generateOTP();
-    storeOTP(email, code);
+    storeOTP("signup-email", email, code);
     await sendEmailOTP(email, code);
 
     res.json({
@@ -98,6 +109,7 @@ const sendEmailOtpHandler = async (req, res, next) => {
 
 const verifyPhoneOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { phone, otp } = req.body;
 
     if (!phone || !otp) {
@@ -106,7 +118,7 @@ const verifyPhoneOtpHandler = async (req, res, next) => {
         .json({ success: false, error: "Phone and OTP are required." });
     }
 
-    const isValid = verifyOTP(phone, otp);
+    const isValid = verifyOTP("signup-phone", phone, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
@@ -124,6 +136,7 @@ const verifyPhoneOtpHandler = async (req, res, next) => {
 
 const verifyEmailOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { email, otp } = req.body;
 
     if (!email || !otp) {
@@ -132,7 +145,7 @@ const verifyEmailOtpHandler = async (req, res, next) => {
         .json({ success: false, error: "Email and OTP are required." });
     }
 
-    const isValid = verifyOTP(email, otp);
+    const isValid = verifyOTP("signup-email", email, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
@@ -152,6 +165,7 @@ const verifyEmailOtpHandler = async (req, res, next) => {
 
 const signup = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const {
       username,
       email,
@@ -227,10 +241,7 @@ const signup = async (req, res, next) => {
 
     // Construct location if coordinates provided
     const fullAddress = buildFullAddress({houseNumber, building, landmark, city, state, pincode, country})
-    console.log("Full address: ", fullAddress);
     const location = await geocodeAddress(fullAddress)
-    console.log("Full address: ", fullAddress);
-    console.log("Location controller: ", location);
     if (!location) {
       return res.status(400).json({
         success: false,
@@ -324,33 +335,32 @@ const googleAuth = async (req, res, next) => {
       });
     }
 
-    const googleUser = await verifyGoogleToken(idToken);
+    let googleUser;
+    try {
+      googleUser = await verifyGoogleToken(idToken);
+    } catch {
+      return res.status(401).json({ success: false, error: "Invalid Google identity." });
+    }
 
-    // Find existing user by googleId or email
-    let user = await User.findOne({
-      $or: [{ googleId: googleUser.googleId }, { email: googleUser.email }],
-    });
-
-    if (user) {
-      // Link Google ID if not already linked
-      if (!user.googleId) {
-        user.googleId = googleUser.googleId;
-        if (!user.profilePicture && googleUser.picture) {
-          user.profilePicture = googleUser.picture;
-        }
-        await user.save();
+    // Only the Google subject identifies a linked account. Email alone
+    // cannot authorize linking an existing password or Google account.
+    let user = await User.findOne({ googleId: googleUser.googleId });
+    if (!user) {
+      if (await User.exists({ email: googleUser.email })) {
+        return res.status(409).json({
+          success: false,
+          error: "Please use your existing sign-in method.",
+        });
       }
-    } else {
-      // Create new user
       user = new User({
         username: googleUser.name.replace(/\s+/g, "_").toLowerCase() +
           "_" +
           Math.floor(Math.random() * 1000),
         email: googleUser.email,
+        emailVerified: true,
         googleId: googleUser.googleId,
         profilePicture: googleUser.picture,
       });
-      await user.save();
     }
 
     const tokens = await generateTokenPair(user);
@@ -398,31 +408,13 @@ const refreshTokenHandler = async (req, res, next) => {
       });
     }
 
-    // Find and validate the stored refresh token
-    let tokenIndex = -1;
-    for (let i = 0; i < user.refreshTokens.length; i++) {
-      const isMatch = await compareToken(refreshToken, user.refreshTokens[i]);
-      if (isMatch) {
-        tokenIndex = i;
-        break;
-      }
-    }
-
-    if (tokenIndex === -1) {
-      // Token reuse detected — possible theft. Clear all tokens.
-      user.refreshTokens = [];
-      await user.save();
+    const tokens = await generateTokenPair(user, refreshToken);
+    if (!tokens) {
       return res.status(401).json({
         success: false,
-        error: "Refresh token reuse detected. All sessions revoked.",
+        error: "Invalid or expired refresh token.",
       });
     }
-
-    // Remove the used refresh token (rotation)
-    user.refreshTokens.splice(tokenIndex, 1);
-
-    // Generate new token pair
-    const tokens = await generateTokenPair(user);
 
     res.json({
       success: true,
@@ -443,7 +435,6 @@ const logout = async (req, res, next) => {
       return res.json({ success: true, message: "Logged out." });
     }
 
-    // Decode without verifying (token might be expired)
     let decoded;
     try {
       decoded = verifyRefreshToken(refreshToken);
@@ -452,19 +443,10 @@ const logout = async (req, res, next) => {
       return res.json({ success: true, message: "Logged out." });
     }
 
-    const user = await User.findById(decoded.userId);
-    if (user) {
-      // Find and remove the refresh token
-      const updatedTokens = [];
-      for (const hashedToken of user.refreshTokens) {
-        const isMatch = await compareToken(refreshToken, hashedToken);
-        if (!isMatch) {
-          updatedTokens.push(hashedToken);
-        }
-      }
-      user.refreshTokens = updatedTokens;
-      await user.save();
-    }
+    await User.updateOne(
+      { _id: decoded.userId },
+      { $pull: { refreshTokens: hashToken(refreshToken) } }
+    );
 
     res.json({ success: true, message: "Logged out successfully." });
   } catch (error) {

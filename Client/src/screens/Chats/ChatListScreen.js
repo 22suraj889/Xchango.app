@@ -29,7 +29,7 @@ export default function ChatListScreen({ navigation }) {
       const { data } = await client.get("/chats");
       setChats(data.chats);
     } catch (error) {
-      console.log("Error fetching chats:", error);
+      console.log("Error fetching chats");
     } finally {
       setLoading(false);
     }

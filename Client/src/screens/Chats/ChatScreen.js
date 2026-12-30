@@ -96,7 +96,7 @@ function Conversation({ chatId }) {
         }
         if (active() && newest) lastSync.current = newest;
       } catch (error) {
-        if (active()) console.error("Error syncing chat:", error.message);
+        if (active()) console.error("Error syncing chat");
       }
     };
 
@@ -115,7 +115,7 @@ function Conversation({ chatId }) {
       socket.on("new-message", (data) => {
         if (data.chatId !== chatId || !data.message?._id) return;
         receive([data.message]).catch(error => {
-          if (active()) console.error("Error marking message seen:", error.message);
+          if (active()) console.error("Error marking message seen");
         });
       });
       socket.on("connect_error", async (error) => {
@@ -127,13 +127,13 @@ function Conversation({ chatId }) {
           socket.auth.token = freshToken;
           socket.connect();
         } else if (active()) {
-          console.error("Chat connection failed:", error.message);
+          console.error("Chat connection failed");
         }
       });
-      socket.on("error", error => console.error("Chat socket error:", error.message));
+      socket.on("error", error => console.error("Chat socket error"));
     };
 
-    connectSocket().catch(error => console.error("Chat connection failed:", error.message));
+    connectSocket().catch(error => console.error("Chat connection failed"));
     return () => {
       controller.abort();
       socket?.disconnect();
@@ -152,7 +152,7 @@ function Conversation({ chatId }) {
       mergeMessages([data.message]);
     } catch (error) {
       setText(messageText);
-      console.error("Send failed:", error);
+      console.error("Send failed");
     }
   };
 

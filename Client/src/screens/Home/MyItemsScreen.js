@@ -23,7 +23,7 @@ export default function MyItemsScreen({ navigation }) {
       const { data } = await client.get("/items/mine");
       setItems(data.items || []);
     } catch (error) {
-      console.log("Error fetching my items:", error);
+      console.log("Error fetching my items");
       if (Platform.OS === "web") {
         window.alert("Failed to load your items");
       } else {

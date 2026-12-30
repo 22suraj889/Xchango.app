@@ -15,9 +15,7 @@
    PORT=5000
    NODE_ENV=development
    MONGODB_URI=mongodb://localhost:27017/xchango
-   JWT_ACCESS_SECRET=your-super-secret-access-token-key
-   JWT_REFRESH_SECRET=your-super-secret-refresh-token-key
-   GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+   ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081
    ```
 
 3. **Start MongoDB**
@@ -26,16 +24,19 @@
 
 4. **Run the Server**
    ```bash
-   npm run dev    # Development mode with auto-reload
+   npm start      # Development with auto-reload
    # or
-   npm start      # Production mode
+   node server.js # Uses NODE_ENV from the runtime or Server/.env
    ```
 
 ## Important Notes
 
-- **Old Files**: The old `index.js` and `routes/userRoutes.js` are from the previous structure. The new backend is in the `src/` directory.
-- **Entry Point**: The new entry point is `src/server.js` (configured in `package.json`).
-- **OTP Service**: Currently mocked. Replace `src/utils/otp.util.js` with actual SMS service (Twilio, AWS SNS, etc.) for production.
+- Set `NODE_ENV=production` explicitly on the server. Supply `MONGODB_URI` and three independently generated secrets via the deployment secret manager. Generate at least 32 random bytes for each of `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` and `JWT_VERIFICATION_SECRET`. Never reuse development keys.
+- Set `ALLOWED_ORIGINS` to comma-separated HTTPS web origins without paths or trailing slashes. HTTP and Socket.IO share this policy. Native clients can omit Origin. Private routes still require authentication.
+- Terminate TLS at the deployment edge. Configure `EXPO_PUBLIC_API_URL` on the client with the full HTTPS API base ending in `/api`. Configure HTTPS geocoding and the provider key only on the server.
+- Configure `GOOGLE_CLIENT_ID` for Google sign-in. Existing password accounts cannot be linked by matching email alone.
+- Development OTPs appear only in the local server terminal. Outside development, OTP signup and verification return 503 until real delivery is integrated. Keep development servers private.
+- Existing sessions need a fresh login. Web sessions are scoped to the tab and accessible to scripts on that origin. Native clients use SecureStore. Logout revokes the selected refresh token when online. Already issued access tokens remain valid until expiry.
 
 ## API Base URL
 

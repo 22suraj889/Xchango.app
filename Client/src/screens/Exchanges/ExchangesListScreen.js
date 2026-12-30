@@ -27,7 +27,7 @@ export default function ExchangesListScreen({ navigation }) {
       const { data } = await client.get(endpoint);
       setExchanges(data.exchanges);
     } catch (error) {
-      console.log("Error fetching exchanges:", error);
+      console.log("Error fetching exchanges");
     } finally {
       setLoading(false);
     }

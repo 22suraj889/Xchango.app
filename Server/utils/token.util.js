@@ -1,19 +1,7 @@
-const bcrypt = require("bcryptjs");
+const { createHash } = require("node:crypto");
 
-const SALT_ROUNDS = 10;
+// Refresh tokens are high-entropy signed values. Digest every byte so that
+// two JWTs sharing the same header and initial claims remain distinct.
+const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 
-/**
- * Hash a refresh token before storing in the database.
- */
-const hashToken = async (token) => {
-  return bcrypt.hash(token, SALT_ROUNDS);
-};
-
-/**
- * Compare a plain refresh token against a hashed one.
- */
-const compareToken = async (token, hashedToken) => {
-  return bcrypt.compare(token, hashedToken);
-};
-
-module.exports = { hashToken, compareToken };
+module.exports = { hashToken };

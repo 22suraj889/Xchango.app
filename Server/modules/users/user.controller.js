@@ -1,5 +1,6 @@
 const User = require("../auth/auth.model");
 const {
+  otpUnavailable,
   generateOTP,
   storeOTP,
   verifyOTP,
@@ -76,6 +77,7 @@ const updateUsername = async (req, res, next) => {
 
 const sendEmailUpdateOtp = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newEmail } = req.body;
 
     if (!newEmail) {
@@ -99,7 +101,7 @@ const sendEmailUpdateOtp = async (req, res, next) => {
     }
 
     const code = generateOTP();
-    storeOTP(newEmail.toLowerCase(), code);
+    storeOTP("update-email", newEmail.toLowerCase(), code, req.user.userId);
     await sendEmailOTP(newEmail, code);
 
     res.json({
@@ -115,6 +117,7 @@ const sendEmailUpdateOtp = async (req, res, next) => {
 
 const updateEmail = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newEmail, otp } = req.body;
 
     if (!newEmail || !otp) {
@@ -125,7 +128,7 @@ const updateEmail = async (req, res, next) => {
     }
 
     // Verify OTP
-    const otpValid = verifyOTP(newEmail.toLowerCase(), otp);
+    const otpValid = verifyOTP("update-email", newEmail.toLowerCase(), otp, req.user.userId);
     if (!otpValid) {
       return res.status(400).json({
         success: false,
@@ -135,7 +138,7 @@ const updateEmail = async (req, res, next) => {
 
     const user = await User.findByIdAndUpdate(
       req.user.userId,
-      { email: newEmail.toLowerCase() },
+      { email: newEmail.toLowerCase(), emailVerified: true },
       { new: true, runValidators: true }
     );
 
@@ -153,6 +156,7 @@ const updateEmail = async (req, res, next) => {
 
 const sendPhoneUpdateOtp = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newPhone } = req.body;
 
     if (!newPhone) {
@@ -163,7 +167,7 @@ const sendPhoneUpdateOtp = async (req, res, next) => {
     }
 
     const code = generateOTP();
-    storeOTP(newPhone, code);
+    storeOTP("update-phone", newPhone, code, req.user.userId);
     await sendOTP(newPhone, code);
 
     res.json({
@@ -179,6 +183,7 @@ const sendPhoneUpdateOtp = async (req, res, next) => {
 
 const updatePhone = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newPhone, otp } = req.body;
 
     if (!newPhone || !otp) {
@@ -189,7 +194,7 @@ const updatePhone = async (req, res, next) => {
     }
 
     // Verify OTP
-    const otpValid = verifyOTP(newPhone, otp);
+    const otpValid = verifyOTP("update-phone", newPhone, otp, req.user.userId);
     if (!otpValid) {
       return res.status(400).json({
         success: false,
@@ -199,7 +204,7 @@ const updatePhone = async (req, res, next) => {
 
     const user = await User.findByIdAndUpdate(
       req.user.userId,
-      { phone: newPhone },
+      { phone: newPhone, phoneVerified: true },
       { new: true, runValidators: true }
     );
 
@@ -298,6 +303,7 @@ const completeProfile = async (req, res, next) => {
       country: country || "India",
     };
 
+    if (phone && otpUnavailable(res)) return;
     if (phone && phoneVerificationToken) {
       // Verify the signed token
       let decodedPhone;

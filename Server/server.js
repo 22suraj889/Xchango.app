@@ -3,7 +3,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const app = require("./app");
 const connectDB = require("./config/db");
-const { PORT } = require("./config/env");
+const { PORT, origins, allowsOrigin } = require("./config/env");
 const { initChatSocket } = require("./modules/chats/chat.socket");
 
 // ─── Create HTTP Server ────────────────────────────────────
@@ -13,8 +13,9 @@ const server = http.createServer(app);
 // ─── Setup Socket.IO ───────────────────────────────────────
 
 const io = new Server(server, {
+  allowRequest: (req, done) => done(null, allowsOrigin(req.headers.origin)),
   cors: {
-    origin: "*", // Tighten in production
+    origin: origins,
     methods: ["GET", "POST"],
   },
 });
@@ -39,7 +40,7 @@ const start = async () => {
       console.log(`📚 API base: http://localhost:${PORT}/api\n`);
     });
   } catch (error) {
-    console.error("Failed to start server:", error.message);
+    console.error("Failed to start server.");
     process.exit(1);
   }
 };

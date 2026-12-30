@@ -5,10 +5,12 @@ const { Chat, Message } = require("./chat.model");
  * Initialize Socket.IO chat handlers.
  * Call this once from server.js with the io instance.
  */
+const validId = value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
+
 const initChatSocket = (io) => {
   // Authenticate socket connections using access token
   io.use((socket, next) => {
-    const token = socket.handshake.auth.token;
+    const token = socket.handshake.auth?.token;
 
     if (!token) {
       return next(new Error("Authentication required"));
@@ -16,7 +18,10 @@ const initChatSocket = (io) => {
 
     try {
       const decoded = verifyAccessToken(token);
-      socket.user = { userId: decoded.userId, email: decoded.email };
+      if (!validId(decoded.userId) || !Number.isFinite(decoded.exp)) {
+        return next(new Error("Invalid session"));
+      }
+      socket.user = { userId: decoded.userId, exp: decoded.exp };
       next();
     } catch {
       next(new Error("Invalid or expired token"));
@@ -24,7 +29,9 @@ const initChatSocket = (io) => {
   });
 
   io.on("connection", (socket) => {
-    console.log(`Socket connected: ${socket.user.userId}`);
+    // Closing the transport lets the client reconnect with a renewed token.
+    const expires = setTimeout(() => socket.conn.close(),
+      Math.max(0, socket.user.exp * 1000 - Date.now())).unref();
 
     // Join user's personal room for notifications
     socket.join(`user:${socket.user.userId}`);
@@ -32,6 +39,7 @@ const initChatSocket = (io) => {
     // ─── Join a chat room ──────────────────────────────
 
     socket.on("join-chat", async (chatId) => {
+      if (!validId(chatId)) return;
       try {
         // Verify user is a participant
         const chat = await Chat.findOne({
@@ -53,14 +61,16 @@ const initChatSocket = (io) => {
     // ─── Leave a chat room ─────────────────────────────
 
     socket.on("leave-chat", (chatId) => {
+      if (!validId(chatId)) return;
       socket.leave(`chat:${chatId}`);
     });
 
     // ─── Send a message via socket ─────────────────────
 
-    socket.on("send-message", async ({ chatId, text }) => {
+    socket.on("send-message", async payload => {
       try {
-        if (!text || !text.trim()) return;
+        const { chatId, text } = payload || {};
+        if (!validId(chatId) || typeof text !== "string" || text.length > 5000 || !text.trim()) return;
 
         // Verify user is a participant
         const chat = await Chat.findOne({
@@ -103,14 +113,18 @@ const initChatSocket = (io) => {
 
     // ─── Typing indicators ─────────────────────────────
 
-    socket.on("typing", ({ chatId }) => {
+    socket.on("typing", payload => {
+      const chatId = payload?.chatId;
+      if (!validId(chatId) || !socket.rooms.has(`chat:${chatId}`)) return;
       socket.to(`chat:${chatId}`).emit("typing", {
         chatId,
         userId: socket.user.userId,
       });
     });
 
-    socket.on("stop-typing", ({ chatId }) => {
+    socket.on("stop-typing", payload => {
+      const chatId = payload?.chatId;
+      if (!validId(chatId) || !socket.rooms.has(`chat:${chatId}`)) return;
       socket.to(`chat:${chatId}`).emit("stop-typing", {
         chatId,
         userId: socket.user.userId,
@@ -120,7 +134,7 @@ const initChatSocket = (io) => {
     // ─── Disconnect ────────────────────────────────────
 
     socket.on("disconnect", () => {
-      console.log(`Socket disconnected: ${socket.user.userId}`);
+      clearTimeout(expires);
     });
   });
 };

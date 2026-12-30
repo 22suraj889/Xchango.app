@@ -34,11 +34,6 @@ export default function LoginScreen({ navigation }) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const { login, googleLogin } = useContext(AuthContext);
 
-  // Log the redirect URI so you know what to add in Google Console
-  useEffect(() => {
-    console.log("Google OAuth redirect URI:", redirectUri);
-  }, []);
-
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     clientId: GOOGLE_CLIENT_ID,
     redirectUri,

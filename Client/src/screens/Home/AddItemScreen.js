@@ -75,7 +75,7 @@ export default function AddItemScreen({ navigation }) {
         setImages((prev) => [...prev, ...newImages].slice(0, MAX_IMAGES));
       }
     } catch (error) {
-      console.log("Image picker error:", error);
+      console.log("Image picker error");
       Alert.alert("Error", "Failed to pick images.");
     }
   };
