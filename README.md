@@ -102,7 +102,7 @@ npm start
 
 The API will be available at `http://localhost:5000/api`, and the health check at `http://localhost:5000/health`.
 
-> OTP delivery is currently mocked in development. Codes are logged in the server terminal. Before production, replace the implementation in `Server/utils/otp.util.js` with an SMS/email provider.
+> In development, use the six-digit codes printed in the server terminal. No messages are sent. Production signup requires [Resend and MSG91 configuration](Server/SETUP.md#production-otp-delivery).
 
 ### 4. Install and start the client
 
@@ -168,7 +168,7 @@ Socket.IO connections require the access token:
 - The backend expires OTP codes after five minutes.
 - `npm start` runs the backend with Nodemon; stop and restart it after environment or server changes.
 - Keep JWT secrets and OAuth credentials private and out of source control.
-- The current CORS policy allows all origins and should be restricted in production.
+- Set ALLOWED_ORIGINS to the exact HTTPS web origins allowed in production.
 
 ## Contributing
 

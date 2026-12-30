@@ -35,7 +35,7 @@
 - Set `ALLOWED_ORIGINS` to comma-separated HTTPS web origins without paths or trailing slashes. HTTP and Socket.IO share this policy. Native clients can omit Origin. Private routes still require authentication.
 - Terminate TLS at the deployment edge. Configure `EXPO_PUBLIC_API_URL` on the client with the full HTTPS API base ending in `/api`. Configure HTTPS geocoding and the provider key only on the server.
 - Configure `GOOGLE_CLIENT_ID` for Google sign-in. Existing password accounts cannot be linked by matching email alone.
-- Development OTPs appear only in the local server terminal. Outside development, OTP signup and verification return 503 until real delivery is integrated. Keep development servers private.
+- Development OTPs appear only in the local server terminal, even if provider keys are present. Keep development servers private. Only production can send real messages.
 - Existing sessions need a fresh login. Web sessions are scoped to the tab and accessible to scripts on that origin. Native clients use SecureStore. Logout revokes the selected refresh token when online. Already issued access tokens remain valid until expiry.
 
 ## API Base URL
@@ -53,10 +53,40 @@ curl http://localhost:5000/health
 ## Next Steps
 
 1. Set up Google OAuth credentials in Google Cloud Console
-2. Configure OTP service for production (Twilio/AWS SNS)
+2. Configure both OTP channels and confirm delivery to approved test recipients before public signup.
 3. Set up MongoDB indexes (some are auto-created, but verify)
 4. Configure CORS for your mobile app domain in production
 5. Set strong JWT secrets in production
+
+## Production OTP delivery
+
+Set these four variables in the **server** secret manager, in addition to the production settings above. Never put them in the Expo client, source control, or a shared spreadsheet.
+
+| Variable | Required value |
+| --- | --- |
+| `RESEND_API_KEY` | Sending key for the verified sending domain |
+| `OTP_EMAIL_FROM` | Sender on that domain, for example `Xchango <verify@example.com>` |
+| `MSG91_AUTH_KEY` | MSG91 account auth key with OTP access |
+| `MSG91_TEMPLATE_ID` | Approved MSG91 OTP template ID with the `##OTP##` variable |
+
+1. [Verify your Resend domain](https://resend.com/docs/dashboard/domains/introduction) and authorize the sender for [transactional email](https://resend.com/docs/api-reference/emails/send-email).
+2. Complete [MSG91 domestic registration](https://msg91.com/en/help/dlt-registration-in-india/dlt-faqs) and link the approved sender and [OTP template](https://docs.msg91.com/en/otp/sendotp). Configure a six-digit code with five-minute validity. The backend accepts Indian mobile numbers with ten digits, optionally prefixed by 91 or +91.
+3. Restart the API with `NODE_ENV=production`. Missing settings keep OTP routes unavailable (503). Neither provider falls back to the terminal. A failed delivery request (502) or throttle (429) requires a later manual retry. Suppress outbound request URLs, bodies and headers in proxy and tracing logs because MSG91 uses query parameters for the code and destination.
+4. With authorized recipients, verify that both messages actually arrive. Check that signup requires both proofs and that the new account can log in. Provider acceptance alone does not prove receipt.
+
+Production stores keyed digests in MongoDB. A code expires after five minutes or five failed attempts. A successful verification consumes it. Wait 60 seconds between sends to the same destination, including after a failed send. A replacement code supersedes the previous one. Keep the same verification secret across API replicas.
+
+### Local signup checks
+
+From the project root, with a local MongoDB on port 27017 and Expo web on localhost port 8081, make Playwright and Chromium available as described in `Server/tests/chat-browser.cjs`. Run both modes against disposable databases.
+
+```sh
+node --test Server/tests/security-auth.test.js Server/tests/otp-delivery.test.js Server/tests/otp-state.test.js
+node Server/tests/signup-browser.cjs
+node Server/tests/signup-browser.cjs production
+```
+
+The production-mode browser test uses synthetic credentials, intercepted provider requests and stubbed geocoding. It temporarily allows the local Expo origin in the test process only.
 
 ## Mobile App Integration
 

@@ -11,7 +11,7 @@ const env = {
   JWT_VERIFICATION_SECRET: secret(), JWT_ACCESS_EXPIRY: "15m",
   JWT_REFRESH_EXPIRY: "30d", JWT_TOKEN_EXPIRY: "10m",
 };
-require.cache[require.resolve("../config/env")] = { exports: env };
+require.cache[require.resolve("../config/env")] = { loaded: true, exports: env };
 require.cache[require.resolve("../utils/geo.util")] = { exports: {
   buildFullAddress: () => "fixture",
   geocodeAddress: async () => ({ type: "Point", coordinates: [0, 0] }),
@@ -107,6 +107,32 @@ test("production refuses mock delivery, verification and signup without logging"
   } finally {
     env.NODE_ENV = "development";
   }
+});
+
+test("signup requires both distinct, matching and unexpired proofs", async t => {
+  const { generateVerificationToken } = require("../config/jwt");
+  const phone = "+919876543210";
+  const email = "pilot@example.test";
+  const payload = {
+    phone, email, username: "Pilot", password: secret(), houseNumber: "1",
+    building: "B", city: "Pune", state: "MH", pincode: "411001",
+    phoneVerificationToken: generateVerificationToken({ phone, purpose: "signup-phone" }),
+    emailVerificationToken: generateVerificationToken({ email, purpose: "signup-email" }),
+  };
+  const find = t.mock.method(User, "findOne", () => assert.fail("unexpected account lookup"));
+  for (const changes of [
+    { phoneVerificationToken: "" },
+    { email: "different@example.test" },
+    { phone: "+918765432109" },
+    { emailVerificationToken: payload.phoneVerificationToken },
+    { phoneVerificationToken: generateVerificationToken({ phone, purpose: "update-phone" }) },
+  ]) {
+    assert.equal((await call(auth.signup, { ...payload, ...changes })).statusCode, 400);
+  }
+  const later = Date.now() + 11 * 60 * 1000;
+  t.mock.method(Date, "now", () => later);
+  assert.equal((await call(auth.signup, payload)).statusCode, 400);
+  assert.equal(find.mock.callCount(), 0);
 });
 
 test("development signup accepts matching proofs and stores only the digest", async t => {

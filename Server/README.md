@@ -81,7 +81,8 @@ npm start      # Production
 - `POST /api/auth/google` - Authenticate with Google
 - `POST /api/auth/refresh` - Refresh access token
 - `POST /api/auth/logout` - Logout and invalidate token
-- `POST /api/auth/send-otp` - Send OTP to phone
+- `POST /api/auth/send-phone-otp` and `POST /api/auth/verify-phone-otp` - Verify a mobile number
+- `POST /api/auth/send-email-otp` and `POST /api/auth/verify-email-otp` - Verify an email address
 
 ### Users
 - `GET /api/users/me` - Get current user profile
@@ -170,10 +171,7 @@ Notifications are automatically created for:
 
 ## 🧪 Testing
 
-Currently, OTP service is mocked. In production, integrate with:
-- Twilio (SMS)
-- AWS SNS (SMS)
-- SendGrid/AWS SES (Email OTP)
+Development uses terminal codes. See [production OTP delivery](SETUP.md#production-otp-delivery) for Resend email, MSG91 SMS, and isolated signup tests.
 
 ## 📝 Notes
 

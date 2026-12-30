@@ -40,6 +40,10 @@ module.exports = {
   JWT_REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRY || "30d",
   JWT_VERIFICATION_SECRET:
     process.env.JWT_VERIFICATION_SECRET || "dev-verification-secret",
+  RESEND_API_KEY: process.env.RESEND_API_KEY || "",
+  OTP_EMAIL_FROM: process.env.OTP_EMAIL_FROM || "",
+  MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY || "",
+  MSG91_TEMPLATE_ID: process.env.MSG91_TEMPLATE_ID || "",
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
   DISTANCE_MATRIX_GEOCODING_API_KEY: process.env.DISTANCE_MATRIX_GEOCODING_API_KEY || "",
   DISTANCE_MATRIX_GEOCODING_URL: process.env.DISTANCE_MATRIX_GEOCODING_URL || "",

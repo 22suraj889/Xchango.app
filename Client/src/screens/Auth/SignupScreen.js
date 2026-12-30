@@ -40,6 +40,9 @@ export default function SignupScreen({ navigation }) {
   const [emailOtp, setEmailOtp] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
   const [emailOtpError, setEmailOtpError] = useState("");
+  const [phoneOtpError, setPhoneOtpError] = useState("");
+  const [emailStatus, setEmailStatus] = useState("");
+  const [phoneStatus, setPhoneStatus] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
@@ -74,6 +77,7 @@ export default function SignupScreen({ navigation }) {
 
   // ── Email OTP ──
   const handleSendEmailOtp = async () => {
+    setEmailStatus("");
     if (!formData.email) {
       setEmailOtpError("Please enter your email first");
       return;
@@ -83,7 +87,7 @@ export default function SignupScreen({ navigation }) {
     try {
       const { data } = await client.post("/auth/send-email-otp", { email: formData.email });
       if (data.success) {
-        Alert.alert("Success", "OTP sent to your email.");
+        setEmailStatus("OTP sent to your email.");
       }
     } catch (error) {
       setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
@@ -93,8 +97,10 @@ export default function SignupScreen({ navigation }) {
   };
 
   const handleVerifyEmailOtp = async () => {
+    setEmailStatus("");
+    setEmailOtpError("");
     if (!emailOtp) {
-      Alert.alert("Error", "Please enter the email OTP");
+      setEmailOtpError("Please enter the email OTP");
       return;
     }
     setEmailOtpVerifying(true);
@@ -106,10 +112,10 @@ export default function SignupScreen({ navigation }) {
       if (data.success) {
         setEmailVerified(true);
         setEmailVerificationToken(data.token);
-        Alert.alert("Success", "Email verified!");
+        setEmailStatus("Email verified!");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Invalid email OTP");
+      setEmailOtpError(error.response?.data?.error || "Invalid email OTP");
     } finally {
       setEmailOtpVerifying(false);
     }
@@ -117,26 +123,30 @@ export default function SignupScreen({ navigation }) {
 
   // ── Phone OTP ──
   const handleSendPhoneOtp = async () => {
+    setPhoneStatus("");
     if (!formData.phone) {
-      Alert.alert("Error", "Please enter your phone number first");
+      setPhoneOtpError("Please enter your phone number first");
       return;
     }
     setPhoneOtpSending(true);
+    setPhoneOtpError("");
     try {
       const { data } = await client.post("/auth/send-phone-otp", { phone: formData.phone });
       if (data.success) {
-        Alert.alert("Success", "OTP sent to your phone.");
+        setPhoneStatus("OTP sent to your phone.");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to send phone OTP");
+      setPhoneOtpError(error.response?.data?.error || "Failed to send phone OTP");
     } finally {
       setPhoneOtpSending(false);
     }
   };
 
   const handleVerifyPhoneOtp = async () => {
+    setPhoneStatus("");
+    setPhoneOtpError("");
     if (!phoneOtp) {
-      Alert.alert("Error", "Please enter the phone OTP");
+      setPhoneOtpError("Please enter the phone OTP");
       return;
     }
     setPhoneOtpVerifying(true);
@@ -148,10 +158,10 @@ export default function SignupScreen({ navigation }) {
       if (data.success) {
         setPhoneVerified(true);
         setPhoneVerificationToken(data.token);
-        Alert.alert("Success", "Phone verified!");
+        setPhoneStatus("Phone verified!");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Invalid phone OTP");
+      setPhoneOtpError(error.response?.data?.error || "Invalid phone OTP");
     } finally {
       setPhoneOtpVerifying(false);
     }
@@ -240,15 +250,17 @@ export default function SignupScreen({ navigation }) {
           onChangeText={(t) => {
             handleChange("email", t);
             setEmailOtpError("");
+            setEmailStatus("");
+            setEmailOtp("");
           }}
           keyboardType="email-address"
           autoCapitalize="none"
-          editable={!emailVerified}
+          editable={!emailVerified && !emailOtpSending && !emailOtpVerifying}
         />
         <TouchableOpacity
           style={[styles.otpButton, emailVerified && styles.disabledButton]}
           onPress={handleSendEmailOtp}
-          disabled={emailOtpSending || emailVerified}
+          disabled={emailOtpSending || emailOtpVerifying || emailVerified}
         >
           {emailOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
@@ -260,6 +272,10 @@ export default function SignupScreen({ navigation }) {
       {emailOtpError ? (
         <Text style={styles.errorText} accessibilityRole="alert">
           {emailOtpError}
+        </Text>
+      ) : emailStatus ? (
+        <Text style={styles.statusText} accessibilityLiveRegion="polite" role="status">
+          {emailStatus}
         </Text>
       ) : null}
       {!emailVerified && (
@@ -275,7 +291,7 @@ export default function SignupScreen({ navigation }) {
           <TouchableOpacity
             style={styles.verifyButton}
             onPress={handleVerifyEmailOtp}
-            disabled={emailOtpVerifying}
+            disabled={emailOtpSending || emailOtpVerifying}
           >
             {emailOtpVerifying ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -293,16 +309,21 @@ export default function SignupScreen({ navigation }) {
       <View style={styles.otpRow}>
         <TextInput
           style={[styles.input, styles.otpInput]}
-          placeholder="Phone (+1234567890)"
+          placeholder="Phone (10 digits or +91)"
           value={formData.phone}
-          onChangeText={(t) => handleChange("phone", t)}
+          onChangeText={(t) => {
+            handleChange("phone", t);
+            setPhoneOtpError("");
+            setPhoneStatus("");
+            setPhoneOtp("");
+          }}
           keyboardType="phone-pad"
-          editable={!phoneVerified}
+          editable={!phoneVerified && !phoneOtpSending && !phoneOtpVerifying}
         />
         <TouchableOpacity
           style={[styles.otpButton, phoneVerified && styles.disabledButton]}
           onPress={handleSendPhoneOtp}
-          disabled={phoneOtpSending || phoneVerified}
+          disabled={phoneOtpSending || phoneOtpVerifying || phoneVerified}
         >
           {phoneOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
@@ -311,6 +332,15 @@ export default function SignupScreen({ navigation }) {
           )}
         </TouchableOpacity>
       </View>
+      {phoneOtpError ? (
+        <Text style={styles.errorText} accessibilityRole="alert">
+          {phoneOtpError}
+        </Text>
+      ) : phoneStatus ? (
+        <Text style={styles.statusText} accessibilityLiveRegion="polite" role="status">
+          {phoneStatus}
+        </Text>
+      ) : null}
       {!phoneVerified && (
         <View style={styles.otpRow}>
           <TextInput
@@ -324,7 +354,7 @@ export default function SignupScreen({ navigation }) {
           <TouchableOpacity
             style={styles.verifyButton}
             onPress={handleVerifyPhoneOtp}
-            disabled={phoneOtpVerifying}
+            disabled={phoneOtpSending || phoneOtpVerifying}
           >
             {phoneOtpVerifying ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -476,6 +506,11 @@ const styles = StyleSheet.create({
   },
   otpInput: {
     flex: 1,
+  },
+  statusText: {
+    color: "#176539",
+    fontSize: 13,
+    marginBottom: 8,
   },
   errorText: {
     color: "#B00020",

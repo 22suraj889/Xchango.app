@@ -10,11 +10,9 @@ const { verifyGoogleToken } = require("../../config/google");
 const { hashToken } = require("../../utils/token.util");
 const {
   otpUnavailable,
-  generateOTP,
-  storeOTP,
-  verifyOTP,
-  sendOTP,
-  sendEmailOTP,
+  requestOTP,
+  consumeOTP,
+  matchesProof,
 } = require("../../utils/otp.util");
 const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
 
@@ -56,15 +54,13 @@ const sendOtpHandler = async (req, res, next) => {
     if (otpUnavailable(res)) return;
     const { phone } = req.body;
 
-    if (!phone) {
+    if (typeof phone !== "string" || !phone.trim()) {
       return res
         .status(400)
         .json({ success: false, error: "Phone number is required." });
     }
 
-    const code = generateOTP();
-    storeOTP("signup-phone", phone, code);
-    await sendOTP(phone, code);
+    await requestOTP("signup-phone", phone);
 
     res.json({
       success: true,
@@ -80,7 +76,7 @@ const sendEmailOtpHandler = async (req, res, next) => {
     if (otpUnavailable(res)) return;
     const { email } = req.body;
 
-    if (!email) {
+    if (typeof email !== "string" || !email.trim()) {
       return res
         .status(400)
         .json({ success: false, error: "Email is required." });
@@ -94,9 +90,7 @@ const sendEmailOtpHandler = async (req, res, next) => {
       });
     }
 
-    const code = generateOTP();
-    storeOTP("signup-email", email, code);
-    await sendEmailOTP(email, code);
+    await requestOTP("signup-email", email);
 
     res.json({
       success: true,
@@ -112,18 +106,18 @@ const verifyPhoneOtpHandler = async (req, res, next) => {
     if (otpUnavailable(res)) return;
     const { phone, otp } = req.body;
 
-    if (!phone || !otp) {
+    if (typeof phone !== "string" || !phone.trim() || typeof otp !== "string" || !otp) {
       return res
         .status(400)
         .json({ success: false, error: "Phone and OTP are required." });
     }
 
-    const isValid = verifyOTP("signup-phone", phone, otp);
+    const isValid = await consumeOTP("signup-phone", phone, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
 
-    const token = generateVerificationToken({ phone });
+    const token = generateVerificationToken({ phone, purpose: "signup-phone" });
     res.json({
       success: true,
       message: "Phone verified.",
@@ -139,18 +133,18 @@ const verifyEmailOtpHandler = async (req, res, next) => {
     if (otpUnavailable(res)) return;
     const { email, otp } = req.body;
 
-    if (!email || !otp) {
+    if (typeof email !== "string" || !email.trim() || typeof otp !== "string" || !otp) {
       return res
         .status(400)
         .json({ success: false, error: "Email and OTP are required." });
     }
 
-    const isValid = verifyOTP("signup-email", email, otp);
+    const isValid = await consumeOTP("signup-email", email, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
 
-    const token = generateVerificationToken({ email });
+    const token = generateVerificationToken({ email, purpose: "signup-email" });
     res.json({
       success: true,
       message: "Email verified.",
@@ -214,13 +208,13 @@ const signup = async (req, res, next) => {
         .json({ success: false, error: "Invalid or expired verification tokens." });
     }
 
-    if (decodedPhone.phone !== phone) {
+    if (!matchesProof(decodedPhone, "phone", phone)) {
       return res
         .status(400)
         .json({ success: false, error: "Phone number mismatch with verification token." });
     }
 
-    if (decodedEmail.email !== email) {
+    if (!matchesProof(decodedEmail, "email", email)) {
       return res
         .status(400)
         .json({ success: false, error: "Email mismatch with verification token." });
