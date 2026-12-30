@@ -107,3 +107,7 @@ My Items fetched on mount and had a separate focus listener. Use a single focus 
 ## 2026-12-30 — XC-007 Android photo selection
 
 A diagnostic screenshot appeared before the intended large photo in Recent. Keep captures outside shared media and verify the selected thumbnail against the fixture before reporting size-specific results. A saved screenshot proves the listing flow only.
+
+## 2026-12-30 — XC-006 Android notification pagination
+
+The system navigation bar intercepted taps at the center of Load more because the list footer used fixed padding. Add the bottom safe-area inset to the list's end padding. With three-button navigation and more than 20 alerts, scroll to the end, verify the entire button sits above the system bar and tap its center. Page two must load without changing unread status.
