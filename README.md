@@ -58,7 +58,7 @@ Xchango/
 
 ## Prerequisites
 
-- Node.js 18 or newer
+- Node.js 22 or newer (required by the client build tools, tested on Node.js 24)
 - npm
 - MongoDB running locally or a MongoDB Atlas connection string
 - Expo Go or an Android/iOS emulator for mobile testing
@@ -110,9 +110,11 @@ Open a second terminal:
 
 ```bash
 cd Client
-npm install
+npm ci
 npm start
 ```
+
+Use the committed lockfile to keep the Expo SDK 54 dependencies aligned. After an SDK upgrade, review the npm overrides in `Client/package.json` and rerun `npm audit`, `npx expo install --check` and `npx expo export --platform all`.
 
 Choose Android, iOS, or web from the Expo menu. You can also run a platform directly:
 

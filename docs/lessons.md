@@ -33,3 +33,9 @@ Independent client retries and non-atomic token replacement conflicted across se
 Returning full listing documents exposed pickup and contact details. Use the public allowlist for feed and detail, keep editing fields on the owner route, and omit private inputs from error responses and logs. In security.test.js expect coarse addresses and rounded distances on public results, full editing data on mine, and no echoed query or invalid JSON contents.
 
 Typing notifications lacked a joined-room check. Require validated room membership and end socket transport when the access token expires. Verify no typing event before joining, then verify live chat, offline recovery and unread counts in chat-browser.cjs.
+
+## 2026-12-30 — XC-002 frontend dependency alignment
+
+The previous lockfile mixed Expo 54 and 58 and left nine npm findings. Align the Expo packages and Worklets with the installed SDK. Keep the Metro family together so asset loading uses its patched image reader. Recheck the scoped overrides when upgrading Expo. Use Node 22 or newer for the current tar dependency.
+
+From Client, run npm ci, both full and production npm audits, npm ls --all and npx expo install --check. Expect zero findings and a consistent dependency tree. Export all three platforms and exercise the two-browser exchange and chat tests after restarting Metro. A successful export alone does not verify native devices.
