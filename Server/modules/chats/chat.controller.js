@@ -58,7 +58,7 @@ const getMessages = async (req, res, next) => {
     const [messages, total] = await Promise.all([
       Message.find({ chat: chatId })
         .populate("sender", "username profilePicture")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -164,19 +164,33 @@ const markSeen = async (req, res, next) => {
       });
     }
 
-    // Mark all messages from other users as seen
-    await Message.updateMany(
-      {
-        chat: chatId,
-        sender: { $ne: req.user.userId },
-        seen: false,
-      },
-      { seen: true }
-    );
+    // Older clients send an empty request. New clients acknowledge only
+    // messages they received, so a racing delivery stays unread.
+    const filter = {
+      chat: chatId,
+      sender: { $ne: req.user.userId },
+      seen: false,
+    };
+    const { messageIds } = req.body || {};
+    if (messageIds !== undefined) {
+      if (
+        !Array.isArray(messageIds) ||
+        messageIds.length === 0 ||
+        messageIds.length > 100 ||
+        !messageIds.every(id => typeof id === "string" && /^[a-f\d]{24}$/i.test(id))
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: "Provide between 1 and 100 valid message IDs.",
+        });
+      }
+      filter._id = { $in: messageIds };
+    }
+    const result = await Message.updateMany(filter, { seen: true });
 
     // Emit seen event via Socket.IO
     const io = req.app.get("io");
-    if (io) {
+    if (io && result.modifiedCount) {
       io.to(`chat:${chatId}`).emit("messages-seen", {
         chatId,
         seenBy: req.user.userId,

@@ -13,8 +13,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
+  AppState,
   Platform,
 } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import io from "socket.io-client";
 import client, { API_BASE_URL } from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
@@ -23,85 +25,120 @@ import { getItem } from "../../utils/storage";
 
 const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, "");
 
-export default function ChatScreen({ route, navigation }) {
-  const { chatId, name } = route.params;
+export default function ChatScreen({ route }) {
+  // A route change must discard the previous room's messages and cursor.
+  return <Conversation key={route.params.chatId} chatId={route.params.chatId} />;
+}
+
+function Conversation({ chatId }) {
   const { user } = useContext(AuthContext);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const flatListRef = useRef(null);
-
-  const addMessage = useCallback((message) => {
-    if (!message?._id) return;
-
-    setMessages((current) =>
-      current.some((existing) => existing._id === message._id)
-        ? current
-        : [message, ...current]
-    );
-  }, []);
-
-  const fetchMessages = useCallback(async () => {
-    try {
-      const { data } = await client.get(`/chats/${chatId}/messages`);
-      setMessages((current) => {
-        const messagesById = new Map();
-        [...data.messages, ...current].forEach((message) => {
-          messagesById.set(message._id, message);
-        });
-        return [...messagesById.values()].sort(
-          (left, right) =>
-            new Date(right.createdAt).getTime() -
-            new Date(left.createdAt).getTime()
-        );
-      });
-      await client.put(`/chats/${chatId}/seen`);
-    } catch (error) {
-      console.error("Error fetching messages:", error);
-    }
-  }, [chatId]);
+  const lastSync = useRef(null);
+  const focused = useIsFocused();
+  const [appState, setAppState] = useState(AppState.currentState);
 
   useEffect(() => {
-    navigation.setOptions({ title: name });
-    let isActive = true;
+    const subscription = AppState.addEventListener("change", setAppState);
+    return () => subscription?.remove();
+  }, []);
+
+  const mergeMessages = useCallback((incoming) => {
+    setMessages((current) => {
+      const byId = new Map(current.map(message => [message._id, message]));
+      for (const message of incoming) byId.set(message._id, message);
+      return [...byId.values()].sort((a, b) =>
+        new Date(b.createdAt) - new Date(a.createdAt) || b._id.localeCompare(a._id)
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!focused || appState !== "active") return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
     let socket;
+    const active = () => !signal.aborted && AppState.currentState === "active";
+    const inbound = message => (message.sender?._id ?? message.sender) !== user._id;
 
-    const connectSocket = async () => {
-      try {
-        const token = await getItem("accessToken");
-        if (!token) {
-          console.error("Cannot connect to chat: access token is missing.");
-          return;
-        }
-        if (!isActive) return;
-
-        socket = io(SOCKET_URL, { auth: { token } });
-        socket.on("connect", () => {
-          socket.emit("join-chat", chatId);
-        });
-        socket.on("new-message", (data) => {
-          if (data.chatId === chatId && isActive) {
-            addMessage(data.message);
-          }
-        });
-        socket.on("connect_error", (error) => {
-          console.error("Chat connection failed:", error.message);
-        });
-        socket.on("error", (error) => {
-          console.error("Chat socket error:", error.message);
-        });
-      } catch (error) {
-        console.error("Failed to initialize chat connection:", error);
+    const receive = async (batch) => {
+      if (!active()) return;
+      mergeMessages(batch);
+      const messageIds = batch
+        .filter(message => inbound(message) && !message.seen)
+        .map(message => message._id);
+      if (messageIds.length) {
+        await client.put(`/chats/${chatId}/seen`, { messageIds }, { signal });
       }
     };
 
-    connectSocket();
-    fetchMessages();
+    // Only a completed history read establishes a checkpoint. A live message
+    // arriving during reconnect must not hide the gap immediately before it.
+    const fetchMessages = async () => {
+      const checkpoint = lastSync.current;
+      let newest;
+      try {
+        for (let page = 1; active(); page++) {
+          const { data } = await client.get(`/chats/${chatId}/messages`, {
+            params: { page, limit: 100 },
+            signal,
+          });
+          const batch = data.messages;
+          if (!batch.length) break;
+          if (page === 1) newest = batch[0]._id;
+          await receive(batch);
+          const reachedHistory = checkpoint
+            ? batch.some(message => message._id === checkpoint)
+            : batch.some(message => inbound(message) && message.seen);
+          if (!data.pagination.hasMore || reachedHistory) break;
+        }
+        if (active() && newest) lastSync.current = newest;
+      } catch (error) {
+        if (active()) console.error("Error syncing chat:", error.message);
+      }
+    };
 
+    const connectSocket = async () => {
+      // Load even when the socket is unavailable. Axios also refreshes expired
+      // credentials before the first socket handshake.
+      await fetchMessages();
+      const token = await getItem("accessToken");
+      if (!token || !active()) return;
+
+      socket = io(SOCKET_URL, { auth: { token } });
+      socket.on("connect", () => socket.emit("join-chat", chatId));
+      socket.on("joined-chat", (data) => {
+        if (data.chatId === chatId && active()) fetchMessages();
+      });
+      socket.on("new-message", (data) => {
+        if (data.chatId !== chatId || !data.message?._id) return;
+        receive([data.message]).catch(error => {
+          if (active()) console.error("Error marking message seen:", error.message);
+        });
+      });
+      socket.on("connect_error", async (error) => {
+        if (!active() || socket.active) return;
+        // A denied handshake needs an explicit retry with a fresh token.
+        await fetchMessages();
+        const freshToken = await getItem("accessToken");
+        if (active() && freshToken && freshToken !== socket.auth.token) {
+          socket.auth.token = freshToken;
+          socket.connect();
+        } else if (active()) {
+          console.error("Chat connection failed:", error.message);
+        }
+      });
+      socket.on("error", error => console.error("Chat socket error:", error.message));
+    };
+
+    connectSocket().catch(error => console.error("Chat connection failed:", error.message));
     return () => {
-      isActive = false;
+      controller.abort();
       socket?.disconnect();
     };
-  }, [addMessage, chatId, fetchMessages, name, navigation]);
+  }, [appState, chatId, focused, mergeMessages, user._id]);
 
   const sendMessage = async () => {
     const messageText = text.trim();
@@ -112,7 +149,7 @@ export default function ChatScreen({ route, navigation }) {
       const { data } = await client.post(`/chats/${chatId}/messages`, {
         text: messageText,
       });
-      addMessage(data.message);
+      mergeMessages([data.message]);
     } catch (error) {
       setText(messageText);
       console.error("Send failed:", error);
