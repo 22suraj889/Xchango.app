@@ -111,3 +111,11 @@ A diagnostic screenshot appeared before the intended large photo in Recent. Keep
 ## 2026-12-30 — XC-006 Android notification pagination
 
 The system navigation bar intercepted taps at the center of Load more because the list footer used fixed padding. Add the bottom safe-area inset to the list's end padding. With three-button navigation and more than 20 alerts, scroll to the end, verify the entire button sits above the system bar and tap its center. Page two must load without changing unread status.
+
+## 2026-12-31 — XC-016 Android accessibility labels
+
+The listing regression stopped on a visible Delete button because UIAutomator encoded its icon as a numeric XML reference. Decode decimal and hexadecimal references in accessibility attributes before matching labels. Run the Android suite twice and check that it selects Delete on the edited test item, confirms removal and reaches the exchange and chat checks.
+
+## 2026-12-31 — XC-016 test entry points
+
+The server's default npm test command still exited with a placeholder error despite existing suites. Keep the client and both server test directories in the default command. Run it from the repository root with npm --prefix Server test and verify that all three directories contribute tests. Run the browser and emulator commands separately with their local prerequisites.
