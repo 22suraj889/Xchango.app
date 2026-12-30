@@ -61,3 +61,9 @@ Android WebSockets add Origin, so classifying every Origin as a browser rejected
 Native logout could revoke an old refresh token while a replacement was being returned. Invalidate local state immediately and revoke late credentials without reading another account's saved token. In native-session.cjs delay the refresh response until logout. Expect no request replay, no saved credentials and no remaining refresh digest for the test session.
 
 Browser tokens were readable from sessionStorage. Keep both in HttpOnly cookies, require trusted origins and a web header for mutations, and coordinate rotations across tabs. In session-browser.cjs expect legacy token cleanup, one rotation for two tabs, sign-out in both tabs and an independent device still able to refresh.
+
+## 2026-12-30 — XC-002 Android chat composer
+
+Android edge-to-edge navigation covered the message field. Tapping it could trigger Back. A bottom safe-area inset fixed the closed keyboard only. When the keyboard opens, subtract the overlap with the chat viewport, accounting for any system resize. Android measures window Y from the visible frame but reports keyboard Y from the screen. Include the measured top inset once to prevent partial clipping.
+
+On Android 14, test three-button and gesture navigation. Tap the middle of the input, type with the software keyboard, send without dismissing it and verify the reply and Send button remain fully visible. Dismiss the keyboard and check navigation clearance again. Keep the chat open through access expiry and confirm the app restores messages received during reconnection without duplicates.

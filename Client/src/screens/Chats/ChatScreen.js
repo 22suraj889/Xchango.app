@@ -12,11 +12,13 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
+  Keyboard,
   KeyboardAvoidingView,
   AppState,
   Platform,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import io from "socket.io-client";
 import client, { API_BASE_URL } from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
@@ -25,6 +27,50 @@ import { getItem } from "../../utils/storage";
 
 const web = Platform.OS === "web";
 const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, "");
+
+function AndroidChatLayout({ children }) {
+  const viewport = useRef(null);
+  const { bottom, top: topInset } = useSafeAreaInsets();
+  const [overlap, setOverlap] = useState(null);
+  const measure = useCallback(() => {
+    const keyboardTop = Keyboard.metrics()?.screenY;
+    if (keyboardTop == null) {
+      setOverlap(null);
+      return;
+    }
+    // Measure the outer viewport, whose height stays independent of our padding.
+    // Subtract only the part Android hasn't already resized above the keyboard.
+    viewport.current?.measureInWindow((x, y, width, height) => {
+      // Android reports window y relative to the visible frame, but IME y on screen.
+      if (Keyboard.metrics()?.screenY === keyboardTop) {
+        setOverlap(Math.max(0, y + height + topInset - keyboardTop));
+      }
+    });
+  }, [topInset]);
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", measure);
+    const hide = Keyboard.addListener("keyboardDidHide", measure);
+    measure();
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [measure]);
+
+  return (
+    <View
+      ref={viewport}
+      collapsable={false}
+      onLayout={measure}
+      style={[styles.container, { paddingBottom: overlap ?? bottom }]}
+    >
+      {children}
+    </View>
+  );
+}
+
+const ChatLayout = Platform.OS === "android" ? AndroidChatLayout : KeyboardAvoidingView;
 
 export default function ChatScreen({ route }) {
   // A route change must discard the previous room's messages and cursor.
@@ -193,7 +239,7 @@ function Conversation({ chatId }) {
   };
 
   return (
-    <KeyboardAvoidingView
+    <ChatLayout
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={90}
@@ -225,7 +271,7 @@ function Conversation({ chatId }) {
           <Text style={styles.sendText}>Send</Text>
         </TouchableOpacity>
       </View>
-    </KeyboardAvoidingView>
+    </ChatLayout>
   );
 }
 
