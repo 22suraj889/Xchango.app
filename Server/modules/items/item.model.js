@@ -96,6 +96,11 @@ const itemSchema = new mongoose.Schema(
       enum: ["AVAILABLE", "PENDING", "EXCHANGED"],
       default: "AVAILABLE",
     },
+    pendingExchange: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Exchange",
+      select: false,
+    },
     isForExchange: {
       type: Boolean,
       default: true,
