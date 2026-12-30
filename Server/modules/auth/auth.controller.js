@@ -1,5 +1,5 @@
 const User = require("./auth.model");
-const { randomBytes } = require("node:crypto");
+const { randomBytes, randomUUID } = require("node:crypto");
 const env = require("../../config/env");
 const {
   generateRefreshToken,
@@ -19,26 +19,58 @@ const {
 } = require("../../utils/otp.util");
 const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
 
-/**
- * Helper: generate token pair and store hashed refresh token on user.
- */
-const generateTokenPair = async (user, currentToken) => {
+function nativeRequestDigest(req) {
+  if (req.webSession || req.headers?.origin !== undefined) return null;
+  const id = req.headers?.["x-refresh-request-id"];
+  if (id === undefined) return null;
+  if (typeof id !== "string" || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) {
+    return false;
+  }
+  return hashToken(id.toLowerCase());
+}
+
+async function activeReceipt(userId, previousDigest, requestDigest) {
+  // Read both fields in one snapshot. A later rotation, logout or eviction
+  // removes the successor from the active set even if its receipt remains.
+  const row = await User.findById(userId).select("refreshTokens +refreshReceipts").lean();
+  return row?.refreshReceipts?.find(receipt =>
+    receipt.previousDigest === previousDigest && receipt.requestDigest === requestDigest &&
+    receipt.expiresAt > new Date() && row.refreshTokens.includes(receipt.nextDigest)
+  );
+}
+
+const generateTokenPair = async (user, currentToken, requestDigest) => {
   const payload = { userId: user._id, email: user.email };
 
   const accessToken = generateAccessToken(payload);
-  const refreshToken = generateRefreshToken(payload);
+  const issuance = requestDigest ? { jti: randomUUID(), iat: Math.floor(Date.now() / 1000) } : undefined;
+  const refreshToken = generateRefreshToken(payload, issuance);
 
   const digest = hashToken(refreshToken);
   if (user.isNew) {
     user.refreshTokens = [digest];
     await user.save();
   } else if (currentToken) {
-    // A concurrent refresh or logout must make this rotation fail.
+    const previousDigest = hashToken(currentToken);
+    const update = { $set: { "refreshTokens.$": digest } };
+    if (requestDigest) {
+      const receipt = {
+        requestDigest, previousDigest, nextDigest: digest, ...issuance,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      };
+      update.$push = { refreshReceipts: { $each: [receipt], $slice: -20 } };
+    }
     const result = await User.updateOne(
-      { _id: user._id, refreshTokens: hashToken(currentToken) },
-      { $set: { "refreshTokens.$": digest } }
+      { _id: user._id, refreshTokens: previousDigest }, update
     );
-    if (result.modifiedCount !== 1) return null;
+    if (result.modifiedCount !== 1) {
+      if (!requestDigest) return null;
+      const receipt = await activeReceipt(user._id, previousDigest, requestDigest);
+      if (!receipt) return null;
+      const replacement = generateRefreshToken(payload, receipt);
+      if (hashToken(replacement) !== receipt.nextDigest) return null;
+      return { accessToken, refreshToken: replacement };
+    }
   } else {
     const result = await User.updateOne(
       { _id: user._id },
@@ -382,6 +414,10 @@ const googleAuth = async (req, res, next) => {
 
 const refreshTokenHandler = async (req, res, next) => {
   try {
+    const requestDigest = nativeRequestDigest(req);
+    if (requestDigest === false) {
+      return res.status(400).json({ success: false, error: "Invalid refresh request ID." });
+    }
     const refreshToken = refreshCredential(req);
 
     if (!refreshToken) {
@@ -410,7 +446,7 @@ const refreshTokenHandler = async (req, res, next) => {
       });
     }
 
-    const tokens = await generateTokenPair(user, refreshToken);
+    const tokens = await generateTokenPair(user, refreshToken, requestDigest);
     if (!tokens) {
       return res.status(401).json({
         success: false,
@@ -431,6 +467,10 @@ const refreshTokenHandler = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
+    const requestDigest = nativeRequestDigest(req);
+    if (requestDigest === false) {
+      return res.status(400).json({ success: false, error: "Invalid refresh request ID." });
+    }
     const refreshToken = refreshCredential(req);
     if (req.webSession) clearSession(res);
 
@@ -446,10 +486,20 @@ const logout = async (req, res, next) => {
       return res.json({ success: true, message: "Logged out." });
     }
 
-    await User.updateOne(
-      { _id: decoded.userId },
-      { $pull: { refreshTokens: hashToken(refreshToken) } }
+    const previousDigest = hashToken(refreshToken);
+    const result = await User.updateOne(
+      { _id: decoded.userId, refreshTokens: previousDigest },
+      { $pull: { refreshTokens: previousDigest } }
     );
+    if (requestDigest && result.matchedCount === 0) {
+      const receipt = await activeReceipt(decoded.userId, previousDigest, requestDigest);
+      if (receipt) {
+        await User.updateOne(
+          { _id: decoded.userId, refreshTokens: receipt.nextDigest },
+          { $pull: { refreshTokens: receipt.nextDigest } }
+        );
+      }
+    }
 
     res.json({ success: true, message: "Logged out successfully." });
   } catch (error) {

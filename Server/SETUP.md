@@ -110,7 +110,10 @@ Deploy the API and website together on HTTPS under the same site, for example `a
 
 - Use `Authorization: Bearer <accessToken>` header for authenticated requests
 - Store tokens securely (SecureStore/Keychain)
-- Implement token refresh logic using `/api/auth/refresh`
+- For each native `POST /api/auth/refresh` operation, generate a fresh UUID v4 and save it in SecureStore with a fingerprint of the current refresh token before sending it as `X-Refresh-Request-Id`. Reuse that ID only for retries of this operation. Preserve the header on refresh and logout through the proxy and redact it from logs.
+- If the response is lost, retry with the original credential and ID. For up to five minutes the server can return the same replacement refresh token while it is still active and the original token is unexpired. The client clears the pending request after saving the replacement. If logout happens first, send the pending ID with the original token so the server can revoke the replacement.
+- Deploy the API before the mobile update. Older clients and browser cookies keep single-use rotation. The new mobile client needs the updated API for recovery. An expired recovery window or revoked session requires sign-in.
+- From the repository root, run `node --test Server/tests/refresh-recovery.test.js` and `node Server/tests/native-session.cjs` with local MongoDB. For Android QA, use a disposable test API to drop a refresh before it reaches the handler, then separately drop its successful response after rotation. Verify chat reconnects and only one refresh session remains. Repeat the second drop while offline through retry, force-stop the app, restore connectivity and reopen within five minutes. Confirm session restoration and logout revocation.
 - Connect to Socket.IO with `auth.token` and `extraHeaders: { "X-Xchango-Client": "native" }`. Preserve this header on proxy upgrades. Android can supply its own Origin. The native socket path requires a token and ignores cookies.
 - Run `node Server/tests/native-session.cjs` from the repository root with both workspaces installed and local MongoDB running. This exercises the client with an in-memory SecureStore double and real HTTP and socket connections. Test secure storage and reconnect on Android and iOS devices before release.
 

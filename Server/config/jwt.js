@@ -17,8 +17,11 @@ const generateAccessToken = (payload) => {
 /**
  * Generate a long-lived refresh token (default 30 days).
  */
-const generateRefreshToken = (payload) => {
-  return jwt.sign({ ...payload, jti: randomUUID() }, JWT_REFRESH_SECRET, {
+const generateRefreshToken = (payload, issuance) => {
+  // Only the server's saved issuance metadata can reproduce a rotated token.
+  const jti = issuance?.jti ?? randomUUID();
+  const iat = issuance?.iat ?? Math.floor(Date.now() / 1000);
+  return jwt.sign({ ...payload, jti, iat }, JWT_REFRESH_SECRET, {
     expiresIn: JWT_REFRESH_EXPIRY,
   });
 };

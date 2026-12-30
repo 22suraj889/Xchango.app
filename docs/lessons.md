@@ -67,3 +67,9 @@ Browser tokens were readable from sessionStorage. Keep both in HttpOnly cookies,
 Android edge-to-edge navigation covered the message field. Tapping it could trigger Back. A bottom safe-area inset fixed the closed keyboard only. When the keyboard opens, subtract the overlap with the chat viewport, accounting for any system resize. Android measures window Y from the visible frame but reports keyboard Y from the screen. Include the measured top inset once to prevent partial clipping.
 
 On Android 14, test three-button and gesture navigation. Tap the middle of the input, type with the software keyboard, send without dismissing it and verify the reply and Send button remain fully visible. Dismiss the keyboard and check navigation clearance again. Keep the chat open through access expiry and confirm the app restores messages received during reconnection without duplicates.
+
+## 2026-12-30 — XC-002 interrupted native refresh
+
+Dropping the response after rotation left Android holding the previous credential. An ordinary retry returned 401 and forced login. Save a fresh request ID bound to that credential in SecureStore before sending. Recover only the same operation within five minutes while its replacement remains active. Preserve the ID on logout during recovery. Do not log IDs or tokens.
+
+Drop the connection before handling the refresh and again after committing a successful rotation. In each case expect one active session, a successful protected retry and chat reconnection. Block the retry, restart the app and restore connectivity within the window. Verify the missed message returns and logout leaves no usable replacement. Run refresh-recovery.test.js and native-session.cjs to check mismatched IDs, expiry, logout races and other devices.

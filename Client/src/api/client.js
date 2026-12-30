@@ -1,4 +1,5 @@
 import axios from "axios";
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 import { getItem, setItem, deleteItem } from "../utils/storage";
 
@@ -115,7 +116,9 @@ export async function clearSession() {
   listeners.forEach(listener => listener());
   if (web) return;
   const cleanup = writeTokens(async () => {
-    const results = await Promise.allSettled([deleteItem("accessToken"), deleteItem("refreshToken")]);
+    const results = await Promise.allSettled([
+      deleteItem("accessToken"), deleteItem("refreshToken"), deleteItem("pendingRefresh"),
+    ]);
     if (results.some(result => result.status === "rejected")) {
       console.warn("Session storage cleanup failed");
     }
@@ -130,6 +133,7 @@ async function saveTokens({ accessToken, refreshToken }, id) {
       await setItem("refreshToken", refreshToken);
       if (id !== sessionId) throw new Error("Session changed");
       await setItem("accessToken", accessToken);
+      await deleteItem("pendingRefresh");
     });
   } catch (error) {
     if (id === sessionId) await clearSession();
@@ -170,17 +174,25 @@ export async function endSession() {
   }
   // Queue the old credential read before cleanup, then invalidate the UI and
   // outstanding requests synchronously. A new login queues after cleanup.
-  const previous = writeTokens(() => getItem("refreshToken")).catch(() => {
+  const previous = writeTokens(async () => {
+    const token = await getItem("refreshToken");
+    const requestId = token && await nativeRequestId(token, false);
+    return { token, requestId };
+  }).catch(() => {
     console.warn("Session storage unavailable");
   });
   await clearSession();
-  await revokeNativeToken(await previous);
+  const old = await previous;
+  if (old) await revokeNativeToken(old.token, old.requestId);
 }
 
-async function revokeNativeToken(refreshToken) {
+async function revokeNativeToken(refreshToken, requestId) {
   if (refreshToken) {
     try {
-      await axios.post(`${API_BASE_URL}/auth/logout`, { refreshToken }, { timeout: 10000 });
+      await axios.post(`${API_BASE_URL}/auth/logout`, { refreshToken }, {
+        timeout: 10000,
+        headers: requestId ? { "X-Refresh-Request-Id": requestId } : {},
+      });
     } catch {
       console.warn("Remote sign-out failed");
     }
@@ -215,6 +227,38 @@ async function refreshBrowser(request) {
   });
 }
 
+// Called inside the native storage queue. The digest also handles a restart
+// between saving a new credential and deleting the previous pending attempt.
+async function nativeRequestId(token, create) {
+  const raw = await getItem("pendingRefresh");
+  if (!raw && !create) return;
+  const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, token);
+  if (raw) {
+    const pending = JSON.parse(raw);
+    if (pending.digest === digest && pending.requestId) return pending.requestId;
+  }
+  if (!create) return;
+  const requestId = randomUUID();
+  await setItem("pendingRefresh", JSON.stringify({ digest, requestId }));
+  return requestId;
+}
+
+async function rotateNative(refreshToken, requestId, id) {
+  for (let attempt = 0; ; attempt++) {
+    if (id !== sessionId) throw new Error("Session changed");
+    try {
+      return await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken }, {
+        timeout: 15000,
+        headers: { "X-Refresh-Request-Id": requestId },
+      });
+    } catch (error) {
+      // Retry once only for lost responses, never an HTTP rejection or cancellation.
+      if (attempt || error.response ||
+          !["ERR_NETWORK", "ECONNABORTED", "ETIMEDOUT", "ECONNRESET"].includes(error.code)) throw error;
+    }
+  }
+}
+
 async function refreshSession(id) {
   const refreshToken = await getItem("refreshToken");
   if (id !== sessionId) throw new Error("Session changed");
@@ -224,7 +268,11 @@ async function refreshSession(id) {
   }
   let rotated;
   try {
-    const { data } = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken }, { timeout: 15000 });
+    const requestId = await writeTokens(() => {
+      if (id !== sessionId) throw new Error("Session changed");
+      return nativeRequestId(refreshToken, true);
+    });
+    const { data } = await rotateNative(refreshToken, requestId, id);
     rotated = data.refreshToken;
     if (id !== sessionId) throw new Error("Session changed");
     await saveTokens(data, id);
