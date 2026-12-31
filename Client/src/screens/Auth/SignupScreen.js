@@ -7,11 +7,11 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
-  ScrollView,
 } from "react-native";
 import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
 import { retrySeconds, secondsLeft } from "../../utils/otpRetry";
 
@@ -234,13 +234,8 @@ export default function SignupScreen({ navigation }) {
   const canSubmit = emailVerified && phoneVerified && !loading && !googleLoading;
 
   return (
-    <ScrollView 
-      style={{ flex: 1 }}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <Text style={styles.title}>Create Account</Text>
+    <AuthForm contentContainerStyle={styles.container}>
+      <Text accessibilityRole="header" style={styles.title}>Create Account</Text>
       <Text style={styles.subtitle}>
         Join the community and give good things a second life.
       </Text>
@@ -249,6 +244,7 @@ export default function SignupScreen({ navigation }) {
       <Text style={styles.sectionTitle}>Account Details</Text>
       <TextInput
         style={styles.input}
+        accessibilityLabel="Username"
         placeholder="Username"
         value={formData.username}
         onChangeText={(t) => handleChange("username", t)}
@@ -256,6 +252,7 @@ export default function SignupScreen({ navigation }) {
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Password"
         placeholder="Password"
         value={formData.password}
         onChangeText={(t) => handleChange("password", t)}
@@ -269,6 +266,7 @@ export default function SignupScreen({ navigation }) {
       <View style={styles.otpRow}>
         <TextInput
           style={[styles.input, styles.otpInput]}
+          accessibilityLabel="Email"
           placeholder="Email"
           value={formData.email}
           onChangeText={(t) => {
@@ -282,7 +280,9 @@ export default function SignupScreen({ navigation }) {
           editable={!emailVerified && !emailOtpSending && !emailOtpVerifying}
         />
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.otpButton, (emailVerified || emailRetry.waiting) && styles.disabledButton]}
+          accessibilityLabel={emailRetry.label + " (email)"}
           onPress={handleSendEmailOtp}
           disabled={emailOtpSending || emailOtpVerifying || emailVerified || emailRetry.waiting}
         >
@@ -306,6 +306,7 @@ export default function SignupScreen({ navigation }) {
         <View style={styles.otpRow}>
           <TextInput
             style={[styles.input, styles.otpInput]}
+            accessibilityLabel="Email OTP"
             placeholder="Email OTP"
             value={emailOtp}
             onChangeText={setEmailOtp}
@@ -313,7 +314,9 @@ export default function SignupScreen({ navigation }) {
             maxLength={6}
           />
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.verifyButton}
+            accessibilityLabel="Verify email OTP"
             onPress={handleVerifyEmailOtp}
             disabled={emailOtpSending || emailOtpVerifying}
           >
@@ -333,6 +336,7 @@ export default function SignupScreen({ navigation }) {
       <View style={styles.otpRow}>
         <TextInput
           style={[styles.input, styles.otpInput]}
+          accessibilityLabel="Phone (10 digits or +91)"
           placeholder="Phone (10 digits or +91)"
           value={formData.phone}
           onChangeText={(t) => {
@@ -345,7 +349,9 @@ export default function SignupScreen({ navigation }) {
           editable={!phoneVerified && !phoneOtpSending && !phoneOtpVerifying}
         />
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.otpButton, (phoneVerified || phoneRetry.waiting) && styles.disabledButton]}
+          accessibilityLabel={phoneRetry.label + " (phone)"}
           onPress={handleSendPhoneOtp}
           disabled={phoneOtpSending || phoneOtpVerifying || phoneVerified || phoneRetry.waiting}
         >
@@ -369,6 +375,7 @@ export default function SignupScreen({ navigation }) {
         <View style={styles.otpRow}>
           <TextInput
             style={[styles.input, styles.otpInput]}
+            accessibilityLabel="Phone OTP"
             placeholder="Phone OTP"
             value={phoneOtp}
             onChangeText={setPhoneOtp}
@@ -376,7 +383,9 @@ export default function SignupScreen({ navigation }) {
             maxLength={6}
           />
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.verifyButton}
+            accessibilityLabel="Verify phone OTP"
             onPress={handleVerifyPhoneOtp}
             disabled={phoneOtpSending || phoneOtpVerifying}
           >
@@ -393,36 +402,42 @@ export default function SignupScreen({ navigation }) {
       <Text style={styles.sectionTitle}>Address</Text>
       <TextInput
         style={styles.input}
+        accessibilityLabel="House Number (required)"
         placeholder="House Number *"
         value={formData.houseNumber}
         onChangeText={(t) => handleChange("houseNumber", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Building / Apartment (required)"
         placeholder="Building / Apartment *"
         value={formData.building}
         onChangeText={(t) => handleChange("building", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Landmark (optional)"
         placeholder="Landmark (optional)"
         value={formData.landmark}
         onChangeText={(t) => handleChange("landmark", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="City (required)"
         placeholder="City *"
         value={formData.city}
         onChangeText={(t) => handleChange("city", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="State (required)"
         placeholder="State *"
         value={formData.state}
         onChangeText={(t) => handleChange("state", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Pincode (required)"
         placeholder="Pincode *"
         value={formData.pincode}
         onChangeText={(t) => handleChange("pincode", t)}
@@ -430,6 +445,7 @@ export default function SignupScreen({ navigation }) {
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Country"
         placeholder="Country"
         value={formData.country}
         onChangeText={(t) => handleChange("country", t)}
@@ -437,7 +453,9 @@ export default function SignupScreen({ navigation }) {
 
       {/* ── Submit ── */}
       <TouchableOpacity
+        accessibilityRole="button"
         style={[styles.button, !canSubmit && styles.disabledButton]}
+        accessibilityLabel="Create Account"
         onPress={handleSignup}
         disabled={!canSubmit}
       >
@@ -458,13 +476,14 @@ export default function SignupScreen({ navigation }) {
       <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
 
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.link}
         disabled={loading || googleLoading}
         onPress={() => navigation.goBack()}
       >
         <Text style={styles.linkText}>Already have an account? Login</Text>
       </TouchableOpacity>
-    </ScrollView>
+    </AuthForm>
   );
 }
 
@@ -475,7 +494,7 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: "center",
     padding: 24,
-    paddingTop: 36,
+    paddingTop: 20,
     backgroundColor: colors.background,
   },
   title: {
@@ -501,6 +520,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 14,
@@ -511,13 +531,16 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   otpRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    marginBottom: 4,
+    marginBottom: 12,
   },
   otpInput: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 196,
+    marginBottom: 0,
   },
   statusText: {
     color: "#176539",
@@ -530,6 +553,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   otpButton: {
+    minHeight: 48,
     backgroundColor: colors.primary,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -539,6 +563,7 @@ const styles = StyleSheet.create({
     minWidth: 90,
   },
   verifyButton: {
+    minHeight: 48,
     backgroundColor: colors.success,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -553,6 +578,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   button: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     padding: 15,
     borderRadius: 8,
@@ -584,11 +611,14 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   link: {
-    marginTop: 20,
+    marginTop: 8,
+    minHeight: 48,
+    justifyContent: "center",
     marginBottom: 40,
     alignItems: "center",
   },
   linkText: {
+    textAlign: "center",
     color: colors.primary,
     fontSize: 16,
   },

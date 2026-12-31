@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useContext } from "react";
+import React, { useState, useRef, useCallback, useContext } from "react";
 import {
   View,
   Text,
@@ -9,34 +9,41 @@ import {
   Alert,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import { colors } from "../../theme";
 import { AuthContext } from "../../context/AuthContext";
 
 export default function ExchangesListScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
+  const latestRequest = useRef(0);
+  const [refreshVersion, refresh] = React.useReducer(n => n + 1, 0);
   const [activeTab, setActiveTab] = useState("active"); // 'active' or 'history'
   const [exchanges, setExchanges] = useState([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const { user } = useContext(AuthContext);
 
   const fetchExchanges = useCallback(async () => {
+    const request = ++latestRequest.current;
+    setFailed(false);
     setLoading(true);
     try {
       const endpoint =
         activeTab === "active" ? "/exchanges/active" : "/exchanges/history";
       const { data } = await client.get(endpoint);
-      setExchanges(data.exchanges);
+      if (request === latestRequest.current) setExchanges(data.exchanges);
     } catch (error) {
-      console.log("Error fetching exchanges");
+      if (request === latestRequest.current) setFailed(true);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [activeTab]);
 
   useFocusEffect(
     useCallback(() => {
       fetchExchanges();
-    }, [fetchExchanges])
+    }, [fetchExchanges, refreshVersion])
   );
 
   const handleAccept = async (exchangeId) => {
@@ -44,7 +51,7 @@ export default function ExchangesListScreen({ navigation }) {
       const { data } = await client.post("/exchanges/accept", { exchangeId });
       if (data.success) {
         Alert.alert("Success", "Exchange accepted! Chat created.");
-        fetchExchanges(); // Refresh list
+        refresh(); // Refresh list
         // Optionally navigate to chat: navigation.navigate('Chat', { chatId: data.chatId })
       }
     } catch (error) {
@@ -57,7 +64,7 @@ export default function ExchangesListScreen({ navigation }) {
       const { data } = await client.post("/exchanges/delete", { exchangeId });
       if (data.success) {
         Alert.alert("Deleted", "Exchange request deleted.");
-        fetchExchanges();
+        refresh();
       }
     } catch (error) {
       Alert.alert("Error", error.response?.data?.error || "Failed to delete");
@@ -109,6 +116,7 @@ export default function ExchangesListScreen({ navigation }) {
       {activeTab === "active" && item.status === "PENDING" && (
         <View style={styles.actions}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={[styles.btn, styles.deleteBtn]}
             onPress={() => handleDelete(item._id)}
           >
@@ -117,6 +125,7 @@ export default function ExchangesListScreen({ navigation }) {
 
           {item.owner?._id === user?._id && (
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.btn, styles.acceptBtn]}
               onPress={() => handleAccept(item._id)}
             >
@@ -143,6 +152,8 @@ export default function ExchangesListScreen({ navigation }) {
     <View style={styles.container}>
       <View style={styles.tabs}>
         <TouchableOpacity
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === "active" }}
           style={[styles.tab, activeTab === "active" && styles.activeTab]}
           onPress={() => setActiveTab("active")}
         >
@@ -156,6 +167,8 @@ export default function ExchangesListScreen({ navigation }) {
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === "history" }}
           style={[styles.tab, activeTab === "history" && styles.activeTab]}
           onPress={() => setActiveTab("history")}
         >
@@ -170,10 +183,17 @@ export default function ExchangesListScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {loading ? (
+      {failed ? (
+        <View style={styles.retry}>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>Couldn’t load exchanges.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={fetchExchanges} style={styles.retryButton}>
+            <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : loading ? (
         <ActivityIndicator
           size="large"
-          color="#007AFF"
+          color={colors.primary}
           style={{ marginTop: 20 }}
         />
       ) : (
@@ -181,7 +201,7 @@ export default function ExchangesListScreen({ navigation }) {
           data={exchanges}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: 20 + bottom }]}
           ListEmptyComponent={
             <Text style={styles.emptyText}>No exchanges found.</Text>
           }
@@ -194,6 +214,8 @@ export default function ExchangesListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  retry: { flex: 1, alignItems: "center", justifyContent: "center" },
+  retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -208,6 +230,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   tab: {
+    minHeight: 48,
+    justifyContent: "center",
     flex: 1,
     alignItems: "center",
     paddingVertical: 12,
@@ -217,6 +241,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.softBlue,
   },
   tabText: {
+    textAlign: "center",
     fontSize: 16,
     color: colors.muted,
   },
@@ -226,7 +251,6 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: 12,
-    paddingBottom: 20,
     width: "100%",
     maxWidth: 1000,
     alignSelf: "center",
@@ -259,6 +283,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   itemName: {
+    color: colors.text,
     fontWeight: "bold",
     fontSize: 16,
   },
@@ -292,11 +317,15 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   actions: {
+    flexWrap: "wrap",
+    rowGap: 8,
     flexDirection: "row",
     marginTop: 15,
     justifyContent: "flex-end",
   },
   btn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 8,
     paddingHorizontal: 15,
     borderRadius: 5,

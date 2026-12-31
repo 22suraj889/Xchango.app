@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
 
 export default function LoginScreen({ navigation }) {
@@ -35,70 +36,76 @@ export default function LoginScreen({ navigation }) {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.brandMark}>
+    <AuthForm contentContainerStyle={styles.container}>
+      <View style={styles.brandMark} accessible={false} importantForAccessibility="no-hide-descendants">
         <Text style={styles.brandMarkText}>X</Text>
       </View>
-      <Text style={styles.title}>Xchango</Text>
+      <Text accessibilityRole="header" style={styles.title}>Xchango</Text>
       <Text style={styles.subtitle}>Swap more. Waste less.</Text>
 
       <View style={styles.formCard}>
         <Text style={styles.formTitle}>Welcome back</Text>
         <Text style={styles.formHint}>Sign in to discover your next great find.</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
+        <TextInput
+          style={styles.input}
+          accessibilityLabel="Email"
+          placeholder="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <TextInput
+          style={styles.input}
+          accessibilityLabel="Password"
+          placeholder="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+        />
 
-      <TouchableOpacity
-        style={styles.button}
-        onPress={handleLogin}
-        disabled={loading || googleLoading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>Login</Text>
-        )}
-      </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.button}
+          accessibilityLabel="Login"
+          accessibilityState={{ busy: loading, disabled: loading || googleLoading }}
+          onPress={handleLogin}
+          disabled={loading || googleLoading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.buttonText}>Login</Text>
+          )}
+        </TouchableOpacity>
 
-      <View style={styles.dividerContainer}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>OR</Text>
-        <View style={styles.dividerLine} />
+        <View style={styles.dividerContainer}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>OR</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.link}
+          disabled={loading || googleLoading}
+          onPress={() => navigation.navigate("Signup")}
+        >
+          <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
+        </TouchableOpacity>
       </View>
-
-      <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
-
-      <TouchableOpacity
-        style={styles.link}
-        disabled={loading || googleLoading}
-        onPress={() => navigation.navigate("Signup")}
-      >
-        <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
-      </TouchableOpacity>
-      </View>
-    </View>
+    </AuthForm>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
-    padding: 24,
+    padding: 16,
     backgroundColor: colors.background,
   },
   brandMark: {
@@ -126,13 +133,13 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 15,
     textAlign: "center",
-    marginBottom: 22,
+    marginBottom: 16,
     color: colors.muted,
   },
   formCard: {
     width: "100%",
     maxWidth: 440,
-    padding: 24,
+    padding: 18,
     backgroundColor: colors.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -155,6 +162,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 15,
@@ -179,7 +187,7 @@ const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 20,
+    marginVertical: 14,
   },
   dividerLine: {
     flex: 1,
@@ -193,10 +201,13 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   link: {
-    marginTop: 20,
+    marginTop: 8,
+    minHeight: 48,
+    justifyContent: "center",
     alignItems: "center",
   },
   linkText: {
+    textAlign: "center",
     color: colors.primary,
     fontSize: 16,
   },

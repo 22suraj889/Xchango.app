@@ -10,15 +10,19 @@ import {
   FlatList,
   TouchableOpacity,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
 
 export default function ItemDetailsScreen({ route, navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const { itemId } = route.params;
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [offersLoading, setOffersLoading] = useState(true);
+  const [offerError, setOfferError] = useState(false);
   const [myItems, setMyItems] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
   const { user } = useContext(AuthContext);
@@ -29,23 +33,27 @@ export default function ItemDetailsScreen({ route, navigation }) {
   }, []);
 
   const fetchItemDetails = async () => {
+    setLoading(true);
     try {
       const { data } = await client.get(`/items/${itemId}`);
       setItem(data.item);
     } catch (error) {
-      Alert.alert("Error", "Failed to load item details");
-      navigation.goBack();
+      setItem(null);
     } finally {
       setLoading(false);
     }
   };
 
   const fetchMyItems = async () => {
+    setOffersLoading(true);
+    setOfferError(false);
     try {
       const { data } = await client.get("/items/mine");
       setMyItems(data.items || []);
     } catch (error) {
-      console.log("Error fetching my items");
+      setOfferError(true);
+    } finally {
+      setOffersLoading(false);
     }
   };
 
@@ -70,6 +78,17 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
 
+  if (!item?.owner) {
+    return (
+      <View style={styles.fallback}>
+        <Text accessibilityRole="alert" style={styles.sectionTitle}>This item couldn’t be loaded.</Text>
+        <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={fetchItemDetails}>
+          <Text style={styles.cancelButtonText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   const exchangeUnavailable =
     item.status !== "AVAILABLE" || item.isForExchange === false;
   const availableItems = myItems.filter(
@@ -78,7 +97,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
   );
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottom }}>
       {/* ─── Image Carousel ─────────────────────────────────── */}
       <ImageCarousel images={item.images || []} height={320} />
 
@@ -121,6 +140,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
             ]}
             onPress={() => setModalVisible(true)}
             disabled={exchangeUnavailable}
+            accessibilityRole="button"
             accessibilityState={{ disabled: exchangeUnavailable }}
             activeOpacity={0.85}
           >
@@ -143,10 +163,19 @@ export default function ItemDetailsScreen({ route, navigation }) {
         animationType="slide"
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalContainer}>
+        <View style={[styles.modalContainer, { paddingBottom: bottom + 20 }]}>
           <Text style={styles.modalEyebrow}>MAKE AN OFFER</Text>
           <Text style={styles.modalTitle}>Choose an item to trade</Text>
-          {availableItems.length === 0 ? (
+          {offersLoading ? (
+            <ActivityIndicator accessibilityLabel="Loading your items" color={colors.primary} />
+          ) : offerError ? (
+            <View style={styles.fallback}>
+              <Text accessibilityRole="alert" style={styles.sectionTitle}>Couldn’t load your items.</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={fetchMyItems}>
+                <Text style={styles.cancelButtonText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : availableItems.length === 0 ? (
             <Text style={styles.emptyOffer}>
               You have no available items to trade. Add an item or wait for a pending exchange.
             </Text>
@@ -156,6 +185,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
               keyExtractor={(i) => i._id}
               renderItem={({ item }) => (
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.offerCard}
                   onPress={() => handleExchangeRequest(item._id)}
                 >
@@ -166,6 +196,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
             />
           )}
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.cancelButton}
             onPress={() => setModalVisible(false)}
           >
@@ -178,6 +209,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  fallback: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -217,6 +249,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   priceBadge: {
+    maxWidth: "48%",
     backgroundColor: "#E9F7F2",
     borderRadius: 16,
     paddingHorizontal: 16,
@@ -291,6 +324,7 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   requestButtonText: {
+    flexShrink: 1,
     color: colors.surface,
     fontWeight: "800",
     fontSize: 15,
@@ -337,11 +371,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   offerName: {
+    flex: 1,
+    marginRight: 10,
     fontSize: 16,
     fontWeight: "700",
     color: colors.text,
   },
   cancelButton: {
+    minHeight: 48,
     alignItems: "center",
     padding: 14,
     marginTop: 12,

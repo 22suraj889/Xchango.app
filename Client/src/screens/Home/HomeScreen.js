@@ -16,6 +16,7 @@ import {
   TextInput,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import * as Location from "expo-location";
 import { AuthContext } from "../../context/AuthContext";
@@ -39,6 +40,7 @@ function getProfileLocation(user) {
 }
 
 export default function HomeScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +49,10 @@ export default function HomeScreen({ navigation }) {
   const [location, setLocation] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [distance, setDistance] = useState("50"); // Default 50km
+  const [draft, setDraft] = useState("");
+  const [filterError, setFilterError] = useState("");
+  const [locationWarning, setLocationWarning] = useState("");
+  const latestRequest = useRef(0);
   const [error, setError] = useState(null);
   const initialFetchComplete = useRef(false);
   const loadingMoreRef = useRef(false);
@@ -68,7 +74,7 @@ export default function HomeScreen({ navigation }) {
         if (status !== "granted") {
           // Still fetch items without location filter
           if (!cancelled) {
-            setError("Location permission denied — showing all items");
+            setLocationWarning("Location permission denied — showing all items");
             await fetchItems(null);
             initialFetchComplete.current = true;
           }
@@ -83,6 +89,7 @@ export default function HomeScreen({ navigation }) {
       } catch (err) {
         console.log("Location error");
         if (!cancelled) {
+          setLocationWarning("Location unavailable — showing all items");
           await fetchItems(null);
           initialFetchComplete.current = true;
         }
@@ -94,6 +101,7 @@ export default function HomeScreen({ navigation }) {
   // ─── Fetch Items (exclude current user's) ──────────────────
   const fetchItems = useCallback(
     async (coords, page = 1, append = false) => {
+      const request = ++latestRequest.current;
       if (append) {
         setLoadingMore(true);
       } else {
@@ -115,6 +123,7 @@ export default function HomeScreen({ navigation }) {
         }
         const qs = params.toString();
         const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`);
+        if (request !== latestRequest.current) return;
         const fetchedItems = data.items || [];
         setItems((currentItems) => {
           if (!append) return fetchedItems;
@@ -127,12 +136,10 @@ export default function HomeScreen({ navigation }) {
         });
         setPagination(data.pagination || { page, hasMore: false });
       } catch (err) {
-        console.log("Error fetching items");
-        setError("Failed to load items");
+        if (request === latestRequest.current) setError("Couldn’t load items.");
       } finally {
-        if (append) {
+        if (request === latestRequest.current) {
           setLoadingMore(false);
-        } else {
           setLoading(false);
         }
       }
@@ -160,8 +167,13 @@ export default function HomeScreen({ navigation }) {
   const handleRefresh = () => fetchItems(location);
 
   const handleApplyFilter = () => {
+    if (!/^\d+(\.\d+)?$/.test(draft.trim()) || !Number.isFinite(Number(draft)) || Number(draft) <= 0) {
+      setFilterError("Enter a distance greater than zero.");
+      return;
+    }
+    // The focus effect reloads the feed when the applied distance changes.
+    setDistance(draft.trim());
     setModalVisible(false);
-    fetchItems(location);
   };
 
   useFocusEffect(
@@ -180,6 +192,7 @@ export default function HomeScreen({ navigation }) {
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.card}
         activeOpacity={0.9}
         onPress={() => navigation.navigate("ItemDetails", { itemId: item._id })}
@@ -228,25 +241,37 @@ export default function HomeScreen({ navigation }) {
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.addItemBtn}
             onPress={() => navigation.navigate("AddItem")}
           >
             <Text style={styles.addItemBtnText}>+ Add Item</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.filterButton}
-            onPress={() => setModalVisible(true)}
+            disabled={!location}
+            onPress={() => {
+              setDraft(distance);
+              setFilterError("");
+              setModalVisible(true);
+            }}
           >
-            <Text style={styles.filterBtn}>Filter ({distance}km)</Text>
+            <Text style={styles.filterBtn}>{location ? `Filter (${distance}km)` : "All distances"}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {error && (
+      {(error || locationWarning) ? (
         <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error || locationWarning}</Text>
+          {error && (
+            <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={handleRefresh}>
+              <Text style={styles.filterBtn}>Retry</Text>
+            </TouchableOpacity>
+          )}
         </View>
-      )}
+      ) : null}
 
       {loading ? (
         <View style={styles.loadingContainer}>
@@ -258,12 +283,12 @@ export default function HomeScreen({ navigation }) {
           data={items}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          contentContainerStyle={items.length === 0 ? styles.emptyList : styles.list}
+          contentContainerStyle={[items.length === 0 ? styles.emptyList : styles.list, { paddingBottom: 14 + bottom }]}
           refreshing={loading}
           onRefresh={handleRefresh}
           onEndReached={loadMoreItems}
           onEndReachedThreshold={0.5}
-          ListEmptyComponent={renderEmpty}
+          ListEmptyComponent={error ? null : renderEmpty}
           ListFooterComponent={
             loadingMore ? (
               <ActivityIndicator
@@ -286,18 +311,25 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.modalTitle}>Set Distance (km)</Text>
             <TextInput
               style={styles.input}
-              keyboardType="number-pad"
-              value={distance}
-              onChangeText={setDistance}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Distance in kilometers"
+              value={draft}
+              onChangeText={value => {
+                setDraft(value);
+                setFilterError("");
+              }}
             />
+            {filterError ? <Text accessibilityRole="alert" style={styles.errorText}>{filterError}</Text> : null}
             <View style={styles.modalButtons}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnCancel]}
                 onPress={() => setModalVisible(false)}
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnApply]}
                 onPress={handleApplyFilter}
               >
@@ -352,12 +384,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   filterButton: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.softBlue,
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 14,
   },
   addItemBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -368,6 +404,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 14,
   },
+  retry: { minHeight: 48, justifyContent: "center", alignItems: "center" },
   errorBanner: {
     backgroundColor: "#FFF7E8",
     paddingHorizontal: 16,
@@ -397,7 +434,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   emptyList: {
-    flex: 1,
+    flexGrow: 1,
   },
   loadingMore: {
     paddingVertical: 16,
@@ -494,7 +531,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalView: {
-    width: 300,
+    width: "92%",
+    maxWidth: 360,
     backgroundColor: colors.surface,
     borderRadius: 22,
     padding: 24,
@@ -512,7 +550,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   input: {
-    height: 44,
+    minHeight: 48,
     borderColor: colors.border,
     borderWidth: 1,
     width: "100%",
@@ -527,6 +565,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   modalBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     flex: 1,
     paddingVertical: 12,
     borderRadius: 10,

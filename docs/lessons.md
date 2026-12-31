@@ -119,3 +119,17 @@ The listing regression stopped on a visible Delete button because UIAutomator en
 ## 2026-12-31 — XC-016 test entry points
 
 The server's default npm test command still exited with a placeholder error despite existing suites. Keep the client and both server test directories in the default command. Run it from the repository root with npm --prefix Server test and verify that all three directories contribute tests. Run the browser and emulator commands separately with their local prerequisites.
+
+## 2026-12-31 — XC-017 compact Android layouts
+
+Fixed content and missing bottom insets left Sign Up and Request exchange under the navigation bar. Use scrollable forms and reserve the bottom safe area for actions. At 640 × 1136 and 300 dpi with three-button navigation, scroll to the end and check the full tap targets above the system bar.
+
+Android could still overlay Login after scrolling with the keyboard open. Measure how much of the safe viewport the keyboard covers after any system resize. Focus Password, scroll and verify Login, Google and Sign Up all fit above the keyboard. Dismiss it and verify the viewport recovers. Check chat Send with the keyboard open too.
+
+## 2026-12-31 — XC-017 distance filter
+
+The distance field changed the active filter while typing, so Cancel kept the edited value. Keep a separate draft until Apply. In the browser listing test change 50 to 12, cancel and reopen to see 50. Zero must show feedback and applying 12 must update the filter.
+
+## 2026-12-31 — XC-017 failed loads
+
+A failed detail request could leave the user without a recovery action. Distinguish failed requests from empty results and provide Retry. Abort the first item request in the browser test, retry on the same page and verify the item opens and the exchange flow succeeds.

@@ -103,8 +103,28 @@ async function run() {
     location, city: "Delhi", state: "Delhi", pincode: "110001",
   });
   const buyer = await login(requester);
-  const detail = buyer.waitForResponse(r => r.url().endsWith("/items/" + requested.id));
+  await buyer.setViewportSize({ width: 340, height: 605 });
+  const distance = buyer.getByLabel("Distance in kilometers");
+  await text(buyer, "Filter (50km)").click();
+  await distance.fill("12");
+  await text(buyer, "Cancel").click();
+  await text(buyer, "Filter (50km)").click();
+  await expect(distance).toHaveValue("50");
+  await distance.fill("0");
+  await text(buyer, "Apply").click();
+  await expect(text(buyer, "Enter a distance greater than zero.")).toBeVisible();
+  await distance.fill("12");
+  await text(buyer, "Apply").click();
+  await expect(text(buyer, "Filter (12km)")).toBeVisible();
+  console.log("PASS small-screen distance cancel, validation and apply");
+
+  // Fail one detail load. The user must be able to recover without leaving the page.
+  const itemPath = "/items/" + requested.id;
+  await buyer.route("**" + itemPath, route => route.abort(), { times: 1 });
   await text(buyer, requested.name).click();
+  await expect(text(buyer, "This item couldn’t be loaded.")).toBeVisible();
+  const detail = buyer.waitForResponse(r => r.url().endsWith(itemPath));
+  await text(buyer, "Retry").click();
   const { item } = await (await detail).json();
   for (const field of ["phone", "houseNumber", "building", "location"]) {
     expect(item).not.toHaveProperty(field);

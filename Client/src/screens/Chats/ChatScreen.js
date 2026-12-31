@@ -81,6 +81,9 @@ function Conversation({ chatId }) {
   const { user } = useContext(AuthContext);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
   const flatListRef = useRef(null);
   const lastSync = useRef(null);
   const focused = useIsFocused();
@@ -141,10 +144,13 @@ function Conversation({ chatId }) {
             : batch.some(message => inbound(message) && message.seen);
           if (!data.pagination.hasMore || reachedHistory) break;
         }
-        if (active() && newest) lastSync.current = newest;
+        if (active()) {
+          if (newest) lastSync.current = newest;
+          setSyncFailed(false);
+        }
         return active();
       } catch (error) {
-        if (active()) console.error("Error syncing chat");
+        if (active()) setSyncFailed(true);
       }
     };
 
@@ -202,17 +208,21 @@ function Conversation({ chatId }) {
 
   const sendMessage = async () => {
     const messageText = text.trim();
-    if (!messageText) return;
+    if (!messageText || sending) return;
 
-    setText("");
+    setSending(true);
+    setSendFailed(false);
     try {
       const { data } = await client.post(`/chats/${chatId}/messages`, {
         text: messageText,
       });
       mergeMessages([data.message]);
+      // Don't erase a new draft typed while the previous message was sending.
+      setText(current => current === text ? "" : current);
     } catch (error) {
-      setText(messageText);
-      console.error("Send failed");
+      setSendFailed(true);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -253,18 +263,27 @@ function Conversation({ chatId }) {
         contentContainerStyle={styles.list}
       />
 
+      {(syncFailed || sendFailed) && (
+        <Text accessibilityRole="alert" style={styles.feedback}>
+          {sendFailed
+            ? "Couldn’t confirm delivery. Check the chat before sending again."
+            : "Couldn’t refresh messages. Reopen the chat to retry."}
+        </Text>
+      )}
       <View style={styles.inputContainer}>
         <TextInput
           style={styles.input}
+          accessibilityLabel="Message"
           placeholder="Type a message..."
           placeholderTextColor={colors.muted}
           value={text}
           onChangeText={setText}
         />
         <TouchableOpacity
-          style={[styles.sendBtn, !text.trim() && styles.sendBtnDisabled]}
+          style={[styles.sendBtn, (sending || !text.trim()) && styles.sendBtnDisabled]}
           onPress={sendMessage}
-          disabled={!text.trim()}
+          disabled={sending || !text.trim()}
+          accessibilityState={{ busy: sending, disabled: sending || !text.trim() }}
           accessibilityRole="button"
           accessibilityLabel="Send message"
         >
@@ -328,6 +347,12 @@ const styles = StyleSheet.create({
   otherTime: {
     color: colors.muted,
   },
+  feedback: {
+    backgroundColor: colors.surface,
+    color: colors.danger,
+    textAlign: "center",
+    padding: 10,
+  },
   inputContainer: {
     flexDirection: "row",
     padding: 10,
@@ -339,6 +364,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   input: {
+    minHeight: 48,
     flex: 1,
     backgroundColor: colors.background,
     borderWidth: 1,
@@ -351,6 +377,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   sendBtn: {
+    minHeight: 48,
     justifyContent: "center",
     paddingHorizontal: 17,
     paddingVertical: 11,

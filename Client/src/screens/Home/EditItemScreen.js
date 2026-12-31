@@ -15,11 +15,13 @@ import {
 } from "react-native";
 import useListingPhotos, { MAX_IMAGES } from "../../utils/useListingPhotos";
 import { prepareListing } from "../../utils/listingForm";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import SuccessModal from "../../components/SuccessModal";
 import { colors } from "../../theme";
 
 export default function EditItemScreen({ route, navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const { item } = route.params;
 
   // ─── Form State (pre-filled from item) ───────────────────
@@ -78,6 +80,7 @@ export default function EditItemScreen({ route, navigation }) {
         {options.required !== false && <Text style={styles.required}> *</Text>}
       </Text>
       <TextInput
+        accessibilityLabel={label}
         style={[
           styles.input,
           options.multiline && styles.multilineInput,
@@ -95,14 +98,14 @@ export default function EditItemScreen({ route, navigation }) {
           }
         }}
         placeholder={options.placeholder || `Enter ${label.toLowerCase()}`}
-        placeholderTextColor="#999"
+        placeholderTextColor={colors.muted}
         multiline={options.multiline}
         numberOfLines={options.numberOfLines}
         keyboardType={options.keyboardType || "default"}
         maxLength={options.maxLength}
       />
       {errors[errorKey] && (
-        <Text style={styles.errorText}>{errors[errorKey]}</Text>
+        <Text accessibilityRole="alert" style={styles.errorText}>{errors[errorKey]}</Text>
       )}
     </View>
   );
@@ -114,7 +117,7 @@ export default function EditItemScreen({ route, navigation }) {
     >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 + bottom }]}
         keyboardShouldPersistTaps="handled"
       >
         {/* ─── Header ─────────────────────────────────────── */}
@@ -156,6 +159,9 @@ export default function EditItemScreen({ route, navigation }) {
               <View key={index} style={styles.imagePreviewContainer}>
                 <Image source={{ uri }} style={styles.imagePreview} />
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove photo ${index + 1}`}
+                  hitSlop={12}
                   style={styles.removeImageBtn}
                   disabled={loading || processing}
                   onPress={() => removeImage(index)}
@@ -166,6 +172,8 @@ export default function EditItemScreen({ route, navigation }) {
             ))}
             {images.length < MAX_IMAGES && (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Add Photo"
                 style={styles.addImageBtn}
                 onPress={pickImages}
                 disabled={loading || processing}
@@ -234,6 +242,7 @@ export default function EditItemScreen({ route, navigation }) {
               </Text>
             </View>
             <Switch
+              accessibilityLabel="Available for exchange"
               value={isForExchange}
               onValueChange={setIsForExchange}
               trackColor={{ false: colors.border, true: colors.primary }}
@@ -244,6 +253,7 @@ export default function EditItemScreen({ route, navigation }) {
 
         {/* ─── Submit ─────────────────────────────────────── */}
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.submitBtn, (loading || processing) && styles.submitBtnDisabled]}
           onPress={handleSubmit}
           disabled={loading || processing}
@@ -256,7 +266,6 @@ export default function EditItemScreen({ route, navigation }) {
           )}
         </TouchableOpacity>
 
-        <View style={{ height: 40 }} />
       </ScrollView>
       <SuccessModal
         visible={successVisible}
@@ -275,7 +284,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingBottom: 30,
     width: "100%",
     maxWidth: 820,
     alignSelf: "center",
@@ -387,9 +395,9 @@ const styles = StyleSheet.create({
     top: 4,
     right: 4,
     backgroundColor: "rgba(0,0,0,0.6)",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },

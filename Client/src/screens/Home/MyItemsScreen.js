@@ -10,26 +10,25 @@ import {
   Alert,
   Platform,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
 
 export default function MyItemsScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const [items, setItems] = useState([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const fetchMyItems = useCallback(async () => {
+    setFailed(false);
     setLoading(true);
     try {
       const { data } = await client.get("/items/mine");
       setItems(data.items || []);
     } catch (error) {
-      console.log("Error fetching my items");
-      if (Platform.OS === "web") {
-        window.alert("Failed to load your items");
-      } else {
-        Alert.alert("Error", "Failed to load your items");
-      }
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -138,6 +137,7 @@ export default function MyItemsScreen({ navigation }) {
 
         <View style={styles.actions}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.editBtn}
             activeOpacity={0.7}
             onPress={() => {
@@ -147,6 +147,7 @@ export default function MyItemsScreen({ navigation }) {
             <Text style={styles.editBtnText}>✏️ Edit</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.deleteBtn}
             activeOpacity={0.7}
             onPress={() => handleDelete(item._id, item.name)}
@@ -166,6 +167,7 @@ export default function MyItemsScreen({ navigation }) {
         Tap "+ Add Item" to list your first item for exchange!
       </Text>
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.addBtn}
         onPress={() => navigation.navigate("Home", { screen: "AddItem" })}
       >
@@ -182,13 +184,21 @@ export default function MyItemsScreen({ navigation }) {
           <Text style={styles.pageSubtitle}>Manage the things you have listed.</Text>
         </View>
         <TouchableOpacity
+          accessibilityRole="button"
           style={styles.addBtn}
           onPress={() => navigation.navigate("Home", { screen: "AddItem" })}
         >
           <Text style={styles.addBtnText}>+ Add item</Text>
         </TouchableOpacity>
       </View>
-      {loading ? (
+      {failed ? (
+        <View style={styles.retry}>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>Couldn’t load your items.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={fetchMyItems} style={styles.retryButton}>
+            <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Loading your items...</Text>
@@ -198,9 +208,7 @@ export default function MyItemsScreen({ navigation }) {
           data={items}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          contentContainerStyle={
-            items.length === 0 ? styles.emptyList : styles.list
-          }
+          contentContainerStyle={[items.length === 0 ? styles.emptyList : styles.list, { paddingBottom: bottom + 20 }]}
           refreshing={loading}
           onRefresh={fetchMyItems}
           ListEmptyComponent={renderEmpty}
@@ -211,6 +219,8 @@ export default function MyItemsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  retry: { flex: 1, alignItems: "center", justifyContent: "center" },
+  retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -227,15 +237,16 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: 14,
-    paddingBottom: 20,
     width: "100%",
     maxWidth: 1040,
     alignSelf: "center",
   },
   emptyList: {
-    flex: 1,
+    flexGrow: 1,
   },
   pageHeader: {
+    flexWrap: "wrap",
+    gap: 8,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -370,6 +381,8 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   addBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 12,

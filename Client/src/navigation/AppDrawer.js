@@ -76,12 +76,12 @@ export default function AppDrawer() {
 
 const styles = StyleSheet.create({
   drawerContainer: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "space-between",
     backgroundColor: colors.surface,
   },
   drawerItems: {
-    flex: 1,
+    flexGrow: 1,
   },
   logoutSection: {
     borderTopWidth: 1,

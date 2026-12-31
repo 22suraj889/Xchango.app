@@ -6,10 +6,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  ScrollView,
 } from "react-native";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
 
 export default function CompleteProfileScreen() {
@@ -119,13 +119,8 @@ export default function CompleteProfileScreen() {
   };
 
   return (
-    <ScrollView 
-      style={{ flex: 1 }}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <Text style={styles.title}>Complete Your Profile</Text>
+    <AuthForm contentContainerStyle={styles.container} standalone>
+      <Text accessibilityRole="header" style={styles.title}>Complete Your Profile</Text>
       <Text style={styles.subtitle}>
         Please verify your phone and add your address to start using Xchango.
       </Text>
@@ -136,7 +131,8 @@ export default function CompleteProfileScreen() {
         
         <View style={styles.row}>
           <TextInput
-            style={[styles.input, { flex: 1, marginBottom: 0 }]}
+            style={[styles.input, { flexGrow: 1, flexBasis: 196, marginBottom: 0 }]}
+            accessibilityLabel="Phone Number (required)"
             placeholder="Phone Number *"
             value={formData.phone}
             onChangeText={(t) => {
@@ -151,6 +147,7 @@ export default function CompleteProfileScreen() {
           />
           {!phoneVerified && (
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.smallButton, loading && styles.disabledButton]}
               onPress={handleSendOtp}
               disabled={loading}
@@ -167,7 +164,8 @@ export default function CompleteProfileScreen() {
         {otpSent && !phoneVerified && (
           <View style={[styles.row, { marginTop: 10 }]}>
             <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              style={[styles.input, { flexGrow: 1, flexBasis: 196, marginBottom: 0 }]}
+              accessibilityLabel="Enter OTP"
               placeholder="Enter OTP"
               value={phoneOtp}
               onChangeText={value => {
@@ -179,6 +177,7 @@ export default function CompleteProfileScreen() {
               maxLength={6}
             />
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.smallButton, { backgroundColor: "#34C759" }, loading && styles.disabledButton]}
               onPress={handleVerifyOtp}
               disabled={loading}
@@ -207,6 +206,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="House Number (required)"
           placeholder="House Number *"
           value={formData.houseNumber}
           onChangeText={(t) => handleChange("houseNumber", t)}
@@ -214,6 +214,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="Building / Apartment (required)"
           placeholder="Building / Apartment *"
           value={formData.building}
           onChangeText={(t) => handleChange("building", t)}
@@ -221,6 +222,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="Landmark (optional)"
           placeholder="Landmark (optional)"
           value={formData.landmark}
           onChangeText={(t) => handleChange("landmark", t)}
@@ -228,6 +230,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="City (required)"
           placeholder="City *"
           value={formData.city}
           onChangeText={(t) => handleChange("city", t)}
@@ -235,6 +238,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="State (required)"
           placeholder="State *"
           value={formData.state}
           onChangeText={(t) => handleChange("state", t)}
@@ -242,6 +246,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="Pincode (required)"
           placeholder="Pincode *"
           value={formData.pincode}
           onChangeText={(t) => handleChange("pincode", t)}
@@ -250,6 +255,7 @@ export default function CompleteProfileScreen() {
         <TextInput
           style={styles.input}
           editable={phoneVerified && !loading}
+          accessibilityLabel="Country"
           placeholder="Country"
           value={formData.country}
           onChangeText={(t) => handleChange("country", t)}
@@ -260,7 +266,9 @@ export default function CompleteProfileScreen() {
         <Text style={styles.error} accessibilityRole="alert">{profileError}</Text>
       ) : null}
       <TouchableOpacity
+        accessibilityRole="button"
         style={[styles.button, (!phoneVerified || loading) && styles.disabledButton]}
+        accessibilityLabel="Save and continue"
         onPress={handleSubmit}
         disabled={!phoneVerified || loading}
       >
@@ -278,7 +286,7 @@ export default function CompleteProfileScreen() {
       >
         <Text style={styles.signOut}>Sign out</Text>
       </TouchableOpacity>
-    </ScrollView>
+    </AuthForm>
   );
 }
 
@@ -289,7 +297,7 @@ const styles = StyleSheet.create({
     maxWidth: 720,
     alignSelf: "center",
     padding: 24,
-    paddingTop: 36,
+    paddingTop: 20,
     backgroundColor: colors.background,
   },
   title: {
@@ -322,10 +330,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   row: {
+    flexWrap: "wrap",
+    gap: 10,
     flexDirection: "row",
     alignItems: "center",
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 14,
@@ -339,12 +350,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     padding: 14,
     borderRadius: 12,
-    marginLeft: 10,
+    minHeight: 48,
     justifyContent: "center",
     alignItems: "center",
     minWidth: 90,
   },
   button: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     padding: 15,
     borderRadius: 12,

@@ -102,6 +102,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   icon: { fontSize: 20, fontWeight: "bold", color: "#4285F4", marginRight: 10 },
-  label: { fontSize: 16, fontWeight: "600", color: colors.text },
+  label: { flexShrink: 1, textAlign: "center", fontSize: 16, fontWeight: "600", color: colors.text },
   error: { color: "#B00020", marginTop: 8, textAlign: "center" },
 });

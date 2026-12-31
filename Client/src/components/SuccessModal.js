@@ -34,7 +34,7 @@ export default function SuccessModal({
           <View style={styles.iconCircle}>
             <Text style={styles.icon}>✓</Text>
           </View>
-          <Text style={styles.title}>{title}</Text>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           <TouchableOpacity
             style={styles.button}
@@ -102,6 +102,8 @@ const styles = StyleSheet.create({
   },
   button: {
     minWidth: 180,
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     alignItems: "center",
     paddingHorizontal: 20,
