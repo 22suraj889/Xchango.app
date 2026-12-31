@@ -133,3 +133,19 @@ The distance field changed the active filter while typing, so Cancel kept the ed
 ## 2026-12-31 — XC-017 failed loads
 
 A failed detail request could leave the user without a recovery action. Distinguish failed requests from empty results and provide Retry. Abort the first item request in the browser test, retry on the same page and verify the item opens and the exchange flow succeeds.
+
+## 2026-12-31 — XC-018 interrupted list refresh
+
+On Android, a failed refresh replaced previously loaded listings with a generic error. Render the warning and Retry alongside the last successful rows for the same view. In the Android regression, interrupt My Items, retry while offline and restore the connection. Blue Bicycle should remain visible and the warning should clear after recovery.
+
+## 2026-12-31 — XC-018 pagination recovery
+
+Home could load twice during startup and a failed next-page request restarted the list. Resolve location first and let focus own the initial read. Guard automatic and manual paging together and retain the failed page number. In the browser regression interrupt page two, retry and expect requests for pages 1, 2, 2 with each listing visible once.
+
+## 2026-12-31 — XC-018 lost write responses
+
+Chromium sent a second POST when the connection closed before response headers. A button guard alone left two listings or messages. Generate one UUID per user action and enforce uniqueness by owner or sender in MongoDB. Test five concurrent copies and disconnect both before headers and during the response body. Expect a single stored record and a single chat event. A fresh ID must still support an intentional repeat.
+
+## 2026-12-31 — XC-018 private operation fields
+
+A listing replay explicitly selected the stored fingerprint, so relying on the schema projection exposed it in the replay response. Remove both internal fields from the create result and only request operation IDs for author reconciliation. Keep the privacy test query mock aligned with the explicit selection. Verify that the fingerprint never appears in original or replay responses, and IDs are absent in public listings, peer history and socket events.

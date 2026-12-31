@@ -24,6 +24,9 @@ import client, { API_BASE_URL } from "../../api/client";
 import { AuthContext } from "../../context/AuthContext";
 import { colors } from "../../theme";
 import { getItem } from "../../utils/storage";
+import { hasNewReply } from "../../utils/chatRecovery";
+import { randomUUID } from "expo-crypto";
+import { isUnconfirmed, readError, READ_TIMEOUT, writeError } from "../../utils/network";
 
 const web = Platform.OS === "web";
 const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, "");
@@ -82,8 +85,13 @@ function Conversation({ chatId }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [sendFailed, setSendFailed] = useState(false);
-  const [syncFailed, setSyncFailed] = useState(false);
+  const sendingRef = useRef(false);
+  const [sendError, setSendError] = useState("");
+  const [syncError, setSyncError] = useState("");
+  const [disconnected, setDisconnected] = useState(false);
+  const [pending, setPending] = useState(null);
+  const [retryVersion, setRetryVersion] = useState(0);
+  const [checkedVersion, setCheckedVersion] = useState(0);
   const flatListRef = useRef(null);
   const lastSync = useRef(null);
   const focused = useIsFocused();
@@ -120,7 +128,7 @@ function Conversation({ chatId }) {
         .filter(message => inbound(message) && !message.seen)
         .map(message => message._id);
       if (messageIds.length) {
-        await client.put(`/chats/${chatId}/seen`, { messageIds }, { signal });
+        await client.put(`/chats/${chatId}/seen`, { messageIds }, { signal, timeout: READ_TIMEOUT });
       }
     };
 
@@ -133,6 +141,7 @@ function Conversation({ chatId }) {
         for (let page = 1; active(); page++) {
           const { data } = await client.get(`/chats/${chatId}/messages`, {
             params: { page, limit: 100 },
+            timeout: READ_TIMEOUT,
             signal,
           });
           const batch = data.messages;
@@ -146,11 +155,12 @@ function Conversation({ chatId }) {
         }
         if (active()) {
           if (newest) lastSync.current = newest;
-          setSyncFailed(false);
+          setSyncError("");
+          setCheckedVersion(retryVersion);
         }
         return active();
       } catch (error) {
-        if (active()) setSyncFailed(true);
+        if (active()) setSyncError(readError(error, "Couldn’t refresh messages."));
       }
     };
 
@@ -170,16 +180,23 @@ function Conversation({ chatId }) {
         socket.emit("join-chat", chatId);
       });
       socket.on("joined-chat", (data) => {
-        if (data.chatId === chatId && active()) fetchMessages();
+        if (data.chatId !== chatId || !active()) return;
+        setDisconnected(false);
+        fetchMessages();
+      });
+      socket.on("disconnect", () => {
+        if (active()) setDisconnected(true);
       });
       socket.on("new-message", (data) => {
         if (data.chatId !== chatId || !data.message?._id) return;
         receive([data.message]).catch(error => {
-          if (active()) console.error("Error marking message seen");
+          if (active()) setSyncError(readError(error, "Couldn’t mark messages as read."));
         });
       });
       socket.on("connect_error", async (error) => {
-        if (!active() || socket.active) return;
+        if (!active()) return;
+        setDisconnected(true);
+        if (socket.active) return;
         if (web) {
           if (retried) return;
           retried = true;
@@ -196,32 +213,60 @@ function Conversation({ chatId }) {
           console.error("Chat connection failed");
         }
       });
-      socket.on("error", error => console.error("Chat socket error"));
+      socket.on("error", () => {
+        if (active()) setSyncError("Couldn’t join the conversation.");
+      });
     };
 
-    connectSocket().catch(error => console.error("Chat connection failed"));
+    connectSocket().catch(() => {
+      if (active()) setDisconnected(true);
+    });
     return () => {
       controller.abort();
       socket?.disconnect();
     };
-  }, [appState, chatId, focused, mergeMessages, user._id]);
+  }, [appState, chatId, focused, mergeMessages, user._id, retryVersion]);
+
+  // Retry refreshes history and rejoins the room. Never replay a POST on reconnect.
+  useEffect(() => {
+    if (!pending || checkedVersion <= pending.version) return;
+    if (hasNewReply(messages, pending, user._id)) {
+      setText(current => current === pending.draft ? "" : current);
+    } else {
+      setSendError("Check the conversation before sending again.");
+    }
+    setPending(null);
+  }, [pending, checkedVersion, messages, user._id]);
+
+  const sendDisabled = sending || !text.trim() || !!pending;
+  const feedback = syncError || (pending ? "Delivery uncertain. Retry to check the chat."
+    : disconnected ? "Connection lost. Reconnecting…" : sendError);
 
   const sendMessage = async () => {
     const messageText = text.trim();
-    if (!messageText || sending) return;
+    if (sendDisabled || sendingRef.current) return;
 
+    sendingRef.current = true;
     setSending(true);
-    setSendFailed(false);
+    setSendError("");
+    let operationId;
     try {
+      // Generate once per tap so transport retries carry the same identity.
+      operationId = randomUUID();
       const { data } = await client.post(`/chats/${chatId}/messages`, {
-        text: messageText,
-      });
+        text: messageText, operationId,
+      }, { timeout: READ_TIMEOUT });
       mergeMessages([data.message]);
       // Don't erase a new draft typed while the previous message was sending.
       setText(current => current === text ? "" : current);
     } catch (error) {
-      setSendFailed(true);
+      if (operationId && isUnconfirmed(error)) {
+        setPending({ operationId, draft: text, version: retryVersion });
+      } else {
+        setSendError(writeError(error, "the conversation", "Couldn’t send this message."));
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -263,12 +308,21 @@ function Conversation({ chatId }) {
         contentContainerStyle={styles.list}
       />
 
-      {(syncFailed || sendFailed) && (
-        <Text accessibilityRole="alert" style={styles.feedback}>
-          {sendFailed
-            ? "Couldn’t confirm delivery. Check the chat before sending again."
-            : "Couldn’t refresh messages. Reopen the chat to retry."}
-        </Text>
+      {!!feedback && (
+        <View style={styles.notice}>
+          <Text accessibilityRole="alert" style={styles.feedback}>{feedback}</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.retry}
+            disabled={sending}
+            onPress={() => {
+              setSendError("");
+              setRetryVersion(version => version + 1);
+            }}
+          >
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
       )}
       <View style={styles.inputContainer}>
         <TextInput
@@ -280,10 +334,10 @@ function Conversation({ chatId }) {
           onChangeText={setText}
         />
         <TouchableOpacity
-          style={[styles.sendBtn, (sending || !text.trim()) && styles.sendBtnDisabled]}
+          style={[styles.sendBtn, sendDisabled && styles.sendBtnDisabled]}
           onPress={sendMessage}
-          disabled={sending || !text.trim()}
-          accessibilityState={{ busy: sending, disabled: sending || !text.trim() }}
+          disabled={sendDisabled}
+          accessibilityState={{ busy: sending, disabled: sendDisabled }}
           accessibilityRole="button"
           accessibilityLabel="Send message"
         >
@@ -347,8 +401,15 @@ const styles = StyleSheet.create({
   otherTime: {
     color: colors.muted,
   },
-  feedback: {
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: colors.surface,
+  },
+  retry: { minHeight: 48, paddingHorizontal: 16, justifyContent: "center" },
+  retryText: { color: colors.primaryDark, fontWeight: "700" },
+  feedback: {
+    flex: 1,
     color: colors.danger,
     textAlign: "center",
     padding: 10,

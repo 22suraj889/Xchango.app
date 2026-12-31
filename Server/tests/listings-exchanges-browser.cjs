@@ -21,7 +21,19 @@ const Item = require("../modules/items/item.model");
 const Exchange = require("../modules/exchanges/exchange.model");
 const { Chat } = require("../modules/chats/chat.model");
 const { initChatSocket, socketOptions } = require("../modules/chats/chat.socket");
-const server = http.createServer(app);
+let listingAttempts = null;
+let sendHeaders = true;
+const server = http.createServer((req, res) => {
+  if (listingAttempts !== null && req.method === "POST" && req.url === "/api/items") {
+    listingAttempts++;
+    if (listingAttempts === 1) res.end = () => {
+      if (!sendHeaders) return res.destroy();
+      res.flushHeaders();
+      setTimeout(() => res.destroy(), 50);
+    };
+  }
+  app(req, res);
+});
 const io = new Server(server, socketOptions);
 app.set("io", io);
 initChatSocket(io);
@@ -46,7 +58,7 @@ async function login(user) {
   return page;
 }
 
-async function createListing(page, name) {
+async function submitListing(page, name) {
   await text(page, "+ Add Item").click();
   await text(page, "List Item").click();
   await expect(text(page, "Item name is required")).toBeVisible();
@@ -61,6 +73,10 @@ async function createListing(page, name) {
   });
   await expect(text(page, "✕")).toBeVisible();
   await text(page, "List Item").click();
+}
+
+async function createListing(page, name) {
+  await submitListing(page, name);
   await expect(text(page, name)).toBeVisible();
   const item = await Item.findOne({ name });
   expect(item.images).toHaveLength(1);
@@ -122,7 +138,7 @@ async function run() {
   const itemPath = "/items/" + requested.id;
   await buyer.route("**" + itemPath, route => route.abort(), { times: 1 });
   await text(buyer, requested.name).click();
-  await expect(text(buyer, "This item couldn’t be loaded.")).toBeVisible();
+  await expect(text(buyer, "Connection lost. Check your network and retry.")).toBeVisible();
   const detail = buyer.waitForResponse(r => r.url().endsWith(itemPath));
   await text(buyer, "Retry").click();
   const { item } = await (await detail).json();
@@ -150,6 +166,62 @@ async function run() {
   await text(buyer, owner.username).click();
   await expect(buyer.getByPlaceholder("Type a message...")).toBeVisible();
   console.log("PASS listing privacy, request, acceptance, both histories and resulting chat");
+
+  // Lose the first page-two response. The native list may request the next
+  // page on scroll, while web can expose the explicit Load more control.
+  const pages = [];
+  await buyer.setViewportSize({ width: 400, height: 605 });
+  await buyer.route(/\/api\/items\?/, route => {
+    const page = Number(new URL(route.request().url()).searchParams.get("page"));
+    pages.push(page);
+    if (page === 2 && pages.filter(value => value === 2).length === 1) return route.abort();
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true" },
+      json: {
+        items: (page === 1 ? ["First", "Page 1"] : ["Page 2"]).map(name =>
+          ({ _id: name, name, images: [], worth: 10, address: "Delhi" })),
+        pagination: { page, hasMore: page === 1 },
+      },
+    });
+  });
+  await buyer.reload();
+  await text(buyer, "First").hover();
+  await buyer.mouse.wheel(0, 900);
+  const interrupted = text(buyer, "Connection lost. Check your network and retry.");
+  const more = text(buyer, "Load more");
+  await expect(more.or(interrupted)).toBeVisible();
+  if (await more.isVisible()) await more.click();
+  await expect(interrupted).toBeVisible();
+  await expect(text(buyer, "Page 1")).toBeVisible();
+  await text(buyer, "Retry").click();
+  await expect(text(buyer, "Page 2")).toBeVisible();
+  await expect(text(buyer, "Page 1")).toHaveCount(1);
+  expect(pages).toEqual([1, 2, 2]);
+  console.log("PASS pagination retry keeps page one and requests only the failed page");
+
+  await seller.reload();
+  listingAttempts = 0;
+  await submitListing(seller, "Unconfirmed desk");
+  await text(seller, "Check My Items").click();
+  await expect(seller.getByText(/My Items already contains .*Unconfirmed desk/)).toBeVisible();
+  expect(listingAttempts).toBe(1);
+  expect(await Item.countDocuments({ name: "Unconfirmed desk" })).toBe(1);
+  console.log("PASS lost listing response, checked My Items with one POST and one stored listing");
+
+  // Without response headers Chromium may replay the transport request itself.
+  // Either path must store exactly one listing for this single tap.
+  await seller.reload();
+  sendHeaders = false;
+  listingAttempts = 0;
+  await submitListing(seller, "Interrupted upload");
+  const check = text(seller, "Check My Items");
+  await expect(check.or(text(seller, "Interrupted upload")).first()).toBeVisible();
+  if (await check.isVisible()) {
+    await check.click();
+    await expect(seller.getByText(/My Items already contains .*Interrupted upload/)).toBeVisible();
+  }
+  expect(await Item.countDocuments({ name: "Interrupted upload" }), "one saved listing per tap").toBe(1);
+  console.log("PASS one saved listing after pre-header disconnect");
 }
 
 run().catch(error => {

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
@@ -12,25 +12,30 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT, writeError, WRITE_TIMEOUT, isUnconfirmed } from "../../utils/network";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
 
 export default function MyItemsScreen({ navigation }) {
   const { bottom } = useSafeAreaInsets();
+  const latestRequest = useRef(0);
+  const deleting = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [items, setItems] = useState([]);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const fetchMyItems = useCallback(async () => {
-    setFailed(false);
+    const request = ++latestRequest.current;
+    setFailure(null);
     setLoading(true);
     try {
-      const { data } = await client.get("/items/mine");
-      setItems(data.items || []);
+      const { data } = await client.get("/items/mine", { timeout: READ_TIMEOUT });
+      if (request === latestRequest.current) setItems(data.items || []);
     } catch (error) {
-      setFailed(true);
+      if (request === latestRequest.current) setFailure(readError(error, "Couldn’t load your items."));
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, []);
 
@@ -62,16 +67,30 @@ export default function MyItemsScreen({ navigation }) {
   };
 
   const performDelete = async (itemId) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setBusy(true);
     try {
-      await client.delete(`/items/${itemId}`);
+      await client.delete(`/items/${itemId}`, { timeout: WRITE_TIMEOUT });
+      latestRequest.current++;
+      setLoading(false);
       setItems((prev) => prev.filter((i) => i._id !== itemId));
     } catch (error) {
-      const msg = error.response?.data?.error || "Failed to delete item";
+      const msg = writeError(error, "My Items", "Failed to delete item");
+      if (isUnconfirmed(error)) {
+        latestRequest.current++;
+        setLoading(false);
+        setFailure(msg);
+        return;
+      }
       if (Platform.OS === "web") {
         window.alert(msg);
       } else {
         Alert.alert("Error", msg);
       }
+    } finally {
+      deleting.current = false;
+      setBusy(false);
     }
   };
 
@@ -148,7 +167,8 @@ export default function MyItemsScreen({ navigation }) {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
-            style={styles.deleteBtn}
+            disabled={busy || loading || Boolean(failure)}
+            style={[styles.deleteBtn, (busy || loading || failure) && { opacity: 0.5 }]}
             activeOpacity={0.7}
             onPress={() => handleDelete(item._id, item.name)}
           >
@@ -191,14 +211,15 @@ export default function MyItemsScreen({ navigation }) {
           <Text style={styles.addBtnText}>+ Add item</Text>
         </TouchableOpacity>
       </View>
-      {failed ? (
+      {failure && (
         <View style={styles.retry}>
-          <Text accessibilityRole="alert" style={{ color: colors.text }}>Couldn’t load your items.</Text>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>{failure}</Text>
           <TouchableOpacity accessibilityRole="button" onPress={fetchMyItems} style={styles.retryButton}>
             <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
           </TouchableOpacity>
         </View>
-      ) : loading ? (
+      )}
+      {loading && !items.length ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Loading your items...</Text>
@@ -211,7 +232,7 @@ export default function MyItemsScreen({ navigation }) {
           contentContainerStyle={[items.length === 0 ? styles.emptyList : styles.list, { paddingBottom: bottom + 20 }]}
           refreshing={loading}
           onRefresh={fetchMyItems}
-          ListEmptyComponent={renderEmpty}
+          ListEmptyComponent={failure ? null : renderEmpty}
         />
       )}
     </View>
@@ -219,7 +240,7 @@ export default function MyItemsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  retry: { flex: 1, alignItems: "center", justifyContent: "center" },
+  retry: { paddingHorizontal: 12, paddingTop: 8, alignItems: "center", justifyContent: "center" },
   retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { indexOperations } = require("../../utils/operation");
 
 // ─── Message Schema ────────────────────────────────────────
 
@@ -32,6 +33,7 @@ const messageSchema = new mongoose.Schema(
 
 messageSchema.index({ chat: 1, createdAt: -1 });
 messageSchema.index({ chat: 1, seen: 1 });
+indexOperations(messageSchema, "sender");
 
 // ─── Chat Schema ───────────────────────────────────────────
 

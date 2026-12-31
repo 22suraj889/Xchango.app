@@ -1,5 +1,6 @@
 const { Types } = require("mongoose");
 const { Chat, Message } = require("./chat.model");
+const { operationId, saveOperation } = require("../../utils/operation");
 
 // ─── Get User's Chats ──────────────────────────────────────
 
@@ -61,6 +62,7 @@ const getMessages = async (req, res, next) => {
 
     const [messages, total] = await Promise.all([
       Message.find({ chat: chatId })
+        .select("+operationId")
         .populate("sender", "username profilePicture")
         .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
@@ -69,6 +71,9 @@ const getMessages = async (req, res, next) => {
       Message.countDocuments({ chat: chatId }),
     ]);
 
+    for (const message of messages) {
+      if (String(message.sender?._id) !== String(req.user.userId)) delete message.operationId;
+    }
     res.json({
       success: true,
       messages,
@@ -113,13 +118,19 @@ const sendMessage = async (req, res, next) => {
     }
 
     // Create message
-    const message = new Message({
+    const candidate = new Message({
       chat: chatId,
       sender: req.user.userId,
       text: text.trim(),
+      operationId: operationId(req.body.operationId),
     });
 
-    await message.save();
+    const { saved: message, created } = await saveOperation(candidate, "sender",
+      existing => existing.chat.equals(candidate.chat) && existing.text === candidate.text);
+    if (!created) {
+      await message.populate("sender", "username profilePicture");
+      return res.status(201).json({ success: true, message });
+    }
 
     // Update chat's lastMessage
     chat.lastMessage = {
@@ -136,13 +147,13 @@ const sendMessage = async (req, res, next) => {
     if (io) {
       io.to(`chat:${chatId}`).emit("new-message", {
         chatId,
-        message,
+        message: message.toObject({ useProjection: true }),
       });
     }
 
     res.status(201).json({
       success: true,
-      message: message,
+      message: message.toObject({ useProjection: true }),
     });
   } catch (error) {
     next(error);

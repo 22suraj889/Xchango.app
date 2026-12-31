@@ -11,6 +11,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT, writeError, WRITE_TIMEOUT, isUnconfirmed } from "../../utils/network";
 import { colors } from "../../theme";
 import { AuthContext } from "../../context/AuthContext";
 
@@ -19,22 +20,25 @@ export default function ExchangesListScreen({ navigation }) {
   const latestRequest = useRef(0);
   const [refreshVersion, refresh] = React.useReducer(n => n + 1, 0);
   const [activeTab, setActiveTab] = useState("active"); // 'active' or 'history'
-  const [exchanges, setExchanges] = useState([]);
-  const [failed, setFailed] = useState(false);
+  const [byTab, setByTab] = useState({});
+  const exchanges = byTab[activeTab] || [];
+  const writing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [loading, setLoading] = useState(false);
   const { user } = useContext(AuthContext);
 
   const fetchExchanges = useCallback(async () => {
     const request = ++latestRequest.current;
-    setFailed(false);
+    setFailure(null);
     setLoading(true);
     try {
       const endpoint =
         activeTab === "active" ? "/exchanges/active" : "/exchanges/history";
-      const { data } = await client.get(endpoint);
-      if (request === latestRequest.current) setExchanges(data.exchanges);
+      const { data } = await client.get(endpoint, { timeout: READ_TIMEOUT });
+      if (request === latestRequest.current) setByTab(previous => ({ ...previous, [activeTab]: data.exchanges }));
     } catch (error) {
-      if (request === latestRequest.current) setFailed(true);
+      if (request === latestRequest.current) setFailure(readError(error, "Couldn’t load exchanges."));
     } finally {
       if (request === latestRequest.current) setLoading(false);
     }
@@ -46,30 +50,37 @@ export default function ExchangesListScreen({ navigation }) {
     }, [fetchExchanges, refreshVersion])
   );
 
-  const handleAccept = async (exchangeId) => {
+  const changeExchange = async (action, exchangeId) => {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
     try {
-      const { data } = await client.post("/exchanges/accept", { exchangeId });
+      const { data } = await client.post(`/exchanges/${action}`, { exchangeId }, { timeout: WRITE_TIMEOUT });
       if (data.success) {
-        Alert.alert("Success", "Exchange accepted! Chat created.");
-        refresh(); // Refresh list
-        // Optionally navigate to chat: navigation.navigate('Chat', { chatId: data.chatId })
-      }
-    } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to accept");
-    }
-  };
-
-  const handleDelete = async (exchangeId) => {
-    try {
-      const { data } = await client.post("/exchanges/delete", { exchangeId });
-      if (data.success) {
-        Alert.alert("Deleted", "Exchange request deleted.");
+        if (action === "accept") Alert.alert("Success", "Exchange accepted! Chat created.");
+        else Alert.alert("Deleted", "Exchange request deleted.");
+        setByTab(previous => ({
+          ...previous,
+          active: previous.active?.filter(row => row._id !== exchangeId),
+        }));
         refresh();
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to delete");
+      const message = writeError(error, "Exchanges", "Couldn’t update this exchange.");
+      if (isUnconfirmed(error)) {
+        latestRequest.current++;
+        setLoading(false);
+        setFailure(message);
+      } else {
+        Alert.alert("Error", message);
+      }
+    } finally {
+      writing.current = false;
+      setBusy(false);
     }
   };
+
+  const disabled = busy || loading || Boolean(failure);
 
   const renderItem = ({ item }) => (
     <View style={styles.card}>
@@ -117,8 +128,9 @@ export default function ExchangesListScreen({ navigation }) {
         <View style={styles.actions}>
           <TouchableOpacity
             accessibilityRole="button"
-            style={[styles.btn, styles.deleteBtn]}
-            onPress={() => handleDelete(item._id)}
+            disabled={disabled}
+            style={[styles.btn, styles.deleteBtn, disabled && { opacity: 0.5 }]}
+            onPress={() => changeExchange("delete", item._id)}
           >
             <Text style={styles.btnText}>Delete</Text>
           </TouchableOpacity>
@@ -126,8 +138,9 @@ export default function ExchangesListScreen({ navigation }) {
           {item.owner?._id === user?._id && (
             <TouchableOpacity
               accessibilityRole="button"
-              style={[styles.btn, styles.acceptBtn]}
-              onPress={() => handleAccept(item._id)}
+              disabled={disabled}
+              style={[styles.btn, styles.acceptBtn, disabled && { opacity: 0.5 }]}
+              onPress={() => changeExchange("accept", item._id)}
             >
               <Text style={styles.btnText}>Accept</Text>
             </TouchableOpacity>
@@ -155,6 +168,7 @@ export default function ExchangesListScreen({ navigation }) {
           accessibilityRole="tab"
           accessibilityState={{ selected: activeTab === "active" }}
           style={[styles.tab, activeTab === "active" && styles.activeTab]}
+          disabled={busy}
           onPress={() => setActiveTab("active")}
         >
           <Text
@@ -170,6 +184,7 @@ export default function ExchangesListScreen({ navigation }) {
           accessibilityRole="tab"
           accessibilityState={{ selected: activeTab === "history" }}
           style={[styles.tab, activeTab === "history" && styles.activeTab]}
+          disabled={busy}
           onPress={() => setActiveTab("history")}
         >
           <Text
@@ -183,14 +198,15 @@ export default function ExchangesListScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {failed ? (
+      {failure && (
         <View style={styles.retry}>
-          <Text accessibilityRole="alert" style={{ color: colors.text }}>Couldn’t load exchanges.</Text>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>{failure}</Text>
           <TouchableOpacity accessibilityRole="button" onPress={fetchExchanges} style={styles.retryButton}>
             <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
           </TouchableOpacity>
         </View>
-      ) : loading ? (
+      )}
+      {loading && !exchanges.length ? (
         <ActivityIndicator
           size="large"
           color={colors.primary}
@@ -202,7 +218,7 @@ export default function ExchangesListScreen({ navigation }) {
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
           contentContainerStyle={[styles.list, { paddingBottom: 20 + bottom }]}
-          ListEmptyComponent={
+          ListEmptyComponent={failure ? null :
             <Text style={styles.emptyText}>No exchanges found.</Text>
           }
           refreshing={loading}
@@ -214,7 +230,7 @@ export default function ExchangesListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  retry: { flex: 1, alignItems: "center", justifyContent: "center" },
+  retry: { paddingHorizontal: 12, paddingTop: 8, alignItems: "center", justifyContent: "center" },
   retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,

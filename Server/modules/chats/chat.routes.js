@@ -23,6 +23,9 @@ router.get("/unread-count", getUnreadCount);
 router.get("/:chatId/messages", getMessages);
 
 // Participants submit text for chatId and receive the saved message (201). Blank text returns 400.
+// An optional operationId (UUID v4) identifies one send per sender. Repeating
+// it returns the same message without a second event. Changing chat or text
+// returns 409. Only the sender can see the ID in message history.
 // Missing or inaccessible chats return 404.
 router.post("/:chatId/messages", sendMessage);
 

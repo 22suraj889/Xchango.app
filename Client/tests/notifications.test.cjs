@@ -60,3 +60,38 @@ test("an older drawer response cannot overwrite a more recent count", async () =
   await slow;
   assert.equal(inbox.snapshot().unread, 2);
 });
+
+test("outages preserve pages, bound requests and never replay a timed-out mark", async () => {
+  const timeouts = [];
+  let offline = false;
+  let writes = 0;
+  const inbox = createInbox({
+    get: (path, options) => {
+      timeouts.push(options?.timeout);
+      if (offline) throw { code: "ERR_NETWORK" };
+      if (path.endsWith("unread-count")) return count(2);
+      return options.params.page === 1 ? page(["a"], 1, 2) : page(["b"], 2, 2);
+    },
+    put: (path, body, options) => {
+      writes++;
+      timeouts.push(options?.timeout);
+      throw { code: "ECONNABORTED" };
+    },
+  });
+  await inbox.load();
+  offline = true;
+  await inbox.load(2);
+  assert.match(inbox.snapshot().error, /Connection lost/);
+  assert.equal(inbox.snapshot().next, 2);
+  assert.deepEqual(inbox.snapshot().rows, [item("a")]);
+  offline = false;
+  await inbox.load(2);
+  assert.equal(inbox.snapshot().error, null);
+  assert.deepEqual(inbox.snapshot().rows, [item("a"), item("b")]);
+  await inbox.markAll();
+  assert.equal(inbox.snapshot().rows[0].read, false);
+  assert.match(inbox.snapshot().error, /Refresh/);
+  await inbox.load();
+  assert.equal(writes, 1);
+  assert.ok(timeouts.every(timeout => timeout > 0 && timeout <= 60000));
+});

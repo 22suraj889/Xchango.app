@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT } from "../../utils/network";
 import { useContext } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import { colors } from "../../theme";
@@ -17,7 +18,7 @@ export default function ChatListScreen({ navigation }) {
   const { bottom } = useSafeAreaInsets();
   const latestRequest = useRef(0);
   const [chats, setChats] = useState([]);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [loading, setLoading] = useState(true);
   const { user } = useContext(AuthContext);
 
@@ -30,13 +31,13 @@ export default function ChatListScreen({ navigation }) {
 
   const fetchChats = async () => {
     const request = ++latestRequest.current;
-    setFailed(false);
+    setFailure(null);
     setLoading(true);
     try {
-      const { data } = await client.get("/chats");
+      const { data } = await client.get("/chats", { timeout: READ_TIMEOUT });
       if (request === latestRequest.current) setChats(data.chats);
     } catch (error) {
-      if (request === latestRequest.current) setFailed(true);
+      if (request === latestRequest.current) setFailure(readError(error, "Couldn’t load chats."));
     } finally {
       if (request === latestRequest.current) setLoading(false);
     }
@@ -98,21 +99,22 @@ export default function ChatListScreen({ navigation }) {
           Stay in touch with your exchange partners.
         </Text>
       </View>
-      {failed ? (
+      {failure && (
         <View style={styles.retry}>
-          <Text accessibilityRole="alert" style={{ color: colors.text }}>Couldn’t load chats.</Text>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>{failure}</Text>
           <TouchableOpacity accessibilityRole="button" onPress={fetchChats} style={styles.retryButton}>
             <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
           </TouchableOpacity>
         </View>
-      ) : loading ? (
+      )}
+      {loading && !chats.length ? (
         <ActivityIndicator style={{ marginTop: 20 }} color={colors.primary} />
       ) : (
         <FlatList
           data={chats}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          ListEmptyComponent={
+          ListEmptyComponent={failure ? null :
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyIcon}>✉</Text>
               <Text style={styles.emptyTitle}>No chats yet</Text>
@@ -131,7 +133,7 @@ export default function ChatListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  retry: { flex: 1, alignItems: "center", justifyContent: "center" },
+  retry: { paddingHorizontal: 12, paddingTop: 8, alignItems: "center", justifyContent: "center" },
   retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,

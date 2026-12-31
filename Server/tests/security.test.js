@@ -66,9 +66,13 @@ test("listing discovery and detail hide private fields while mine retains editin
   const Item = require("../modules/items/item.model");
   const {getItems,getItemById,getMyItems} = require("../modules/items/item.controller");
   const item = {name:"Bike", owner:{username:"sam",email:"private"},status:"AVAILABLE",
+    operationId:"private-id", operationHash:"private-hash",
     address:"private", phone:"private",pincode:"private",houseNumber:"private",city:"Pune",state:"MH",
     location:{coordinates:[73,18]}};
-  const query = {populate(){return this},skip(){return this},limit(){return this},sort(){return this},lean(){return [item]}};
+  const query = {
+    select(fields){assert.equal(fields,"+operationId");return this},
+    populate(){return this},skip(){return this},limit(){return this},sort(){return this},lean(){return [item]}
+  };
   t.mock.method(Item,"find",()=>query);
   t.mock.method(Item,"countDocuments",async()=>1);
   t.mock.method(Item,"findById",()=>({...query,lean:()=>item}));

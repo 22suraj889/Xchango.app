@@ -86,6 +86,27 @@ async function login(account) {
   await visible("+ Add Item");
 }
 
+async function offlineRefresh(f) {
+  await navigate("My Items");
+  await visible("Blue Bicycle");
+  await navigate("Home");
+  await visible("+ Add Item");
+  f.setListingsOffline(true);
+  await navigate("My Items");
+  await visible("Connection lost. Check your network and retry.");
+  assert.ok(find(await screen(), "Blue Bicycle"), "Refresh failure hid the last successful list");
+  await click("Retry");
+  await visible("Connection lost. Check your network and retry.");
+  f.setListingsOffline(false);
+  await click("Retry");
+  await until("successful refresh clears the warning", async () => {
+    const nodes = await screen();
+    return find(nodes, "Blue Bicycle") && !find(nodes, "Retry");
+  });
+  await navigate("Home");
+  console.log("PASS loaded listings remain visible during outage, offline retry and online recovery");
+}
+
 async function listings(f, width, height) {
   const swipe = async down => {
     const x = Math.floor(width / 2);
@@ -154,6 +175,7 @@ async function chat(f) {
   });
   await waitRead();
   await f.disconnect();
+  await visible("Connection lost. Reconnecting…");
   await f.send("MissedOne");
   await f.send("MissedTwo");
   const gap = await f.inspect();
@@ -183,6 +205,26 @@ async function chat(f) {
     "Away", "MissedOne", "MissedTwo", "LiveAgain", "AndroidReply",
   ]);
   assert.equal(messages.at(-1).sender, "owner");
+  // A lost response is not evidence that the server rejected the message.
+  for (const timing of ["before", "after"]) {
+    const body = "LostAck" + timing;
+    f.dropMessageResponse(timing);
+    await click("Type a message...");
+    await input("text", body);
+    await hideKeyboard();
+    await click("Send message");
+    await visible("Delivery uncertain. Retry to check the chat.");
+    await click("Retry");
+    await until("one saved reply, cleared warning and empty composer", async () => {
+      const nodes = await screen();
+      return !find(nodes, "Retry") && find(nodes, "Type a message...") &&
+        nodes.filter(node => node.text === body).length === 1;
+    });
+    const afterRetry = await f.inspect();
+    assert.equal(afterRetry.messages.filter(m => m.text === body).length, 1);
+    assert.equal(afterRetry.messagePosts, 1, "Retry must never repeat the POST");
+    console.log("PASS lost reply", timing, "headers, one POST and one stored message");
+  }
   await navigate("Logout");
   await visible("Welcome back");
   console.log("PASS unread badge, two missed messages recovered once in order, live delivery, reply, logout");
@@ -217,6 +259,7 @@ async function run() {
       "exp://127.0.0.1:" + metroPort, "host.exp.exponent");
     await visible("Welcome back", 90000);
     await login(fixture.owner);
+    await offlineRefresh(fixture);
     await listings(fixture, ...size);
     await exchange(fixture);
     await chat(fixture);

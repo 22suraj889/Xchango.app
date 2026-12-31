@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from "react";
+import React, { useState, useEffect, useContext, useRef } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, writeError, isUnconfirmed, READ_TIMEOUT, WRITE_TIMEOUT } from "../../utils/network";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
@@ -22,7 +23,11 @@ export default function ItemDetailsScreen({ route, navigation }) {
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [offersLoading, setOffersLoading] = useState(true);
-  const [offerError, setOfferError] = useState(false);
+  const [offerError, setOfferError] = useState(null);
+  const [detailError, setDetailError] = useState(null);
+  const [requestError, setRequestError] = useState(null);
+  const submitting = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [myItems, setMyItems] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
   const { user } = useContext(AuthContext);
@@ -34,11 +39,12 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   const fetchItemDetails = async () => {
     setLoading(true);
+    setDetailError(null);
     try {
-      const { data } = await client.get(`/items/${itemId}`);
+      const { data } = await client.get(`/items/${itemId}`, { timeout: READ_TIMEOUT });
       setItem(data.item);
     } catch (error) {
-      setItem(null);
+      setDetailError(readError(error, "This item couldn’t be loaded."));
     } finally {
       setLoading(false);
     }
@@ -46,33 +52,42 @@ export default function ItemDetailsScreen({ route, navigation }) {
 
   const fetchMyItems = async () => {
     setOffersLoading(true);
-    setOfferError(false);
+    setOfferError(null);
     try {
-      const { data } = await client.get("/items/mine");
+      const { data } = await client.get("/items/mine", { timeout: READ_TIMEOUT });
       setMyItems(data.items || []);
     } catch (error) {
-      setOfferError(true);
+      setOfferError(readError(error, "Couldn’t load your items."));
     } finally {
       setOffersLoading(false);
     }
   };
 
   const handleExchangeRequest = async (offeredItemId) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
     try {
       const { data } = await client.post("/exchanges/request", {
         requestedItemId: item._id,
-        offeredItemId: offeredItemId,
-      });
+        offeredItemId,
+      }, { timeout: WRITE_TIMEOUT });
       if (data.success) {
         Alert.alert("Success", "Exchange request sent!");
         setItem((currentItem) => ({ ...currentItem, status: "PENDING" }));
         setModalVisible(false);
       }
     } catch (error) {
-      Alert.alert(
-        "Error",
-        error.response?.data?.error || "Failed to send request"
-      );
+      const message = writeError(error, "Exchanges", "Failed to send request");
+      if (isUnconfirmed(error)) {
+        setRequestError(message);
+        setModalVisible(false);
+      } else {
+        Alert.alert("Error", message);
+      }
+    } finally {
+      submitting.current = false;
+      setBusy(false);
     }
   };
 
@@ -81,7 +96,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
   if (!item?.owner) {
     return (
       <View style={styles.fallback}>
-        <Text accessibilityRole="alert" style={styles.sectionTitle}>This item couldn’t be loaded.</Text>
+        <Text accessibilityRole="alert" style={styles.sectionTitle}>{detailError || "This item couldn’t be loaded."}</Text>
         <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={fetchItemDetails}>
           <Text style={styles.cancelButtonText}>Retry</Text>
         </TouchableOpacity>
@@ -132,7 +147,19 @@ export default function ItemDetailsScreen({ route, navigation }) {
           </View>
         </View>
 
-        {user._id !== item.owner._id && (
+        {requestError && (
+          <View style={{ gap: 12 }}>
+            <Text accessibilityRole="alert" style={styles.sectionTitle}>{requestError}</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.requestButton}
+              onPress={() => navigation.getParent().navigate("Exchanges")}
+            >
+              <Text style={styles.requestButtonText}>Check Exchanges</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {!requestError && user._id !== item.owner._id && (
           <TouchableOpacity
             style={[
               styles.requestButton,
@@ -161,7 +188,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
       <Modal
         visible={modalVisible}
         animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => !busy && setModalVisible(false)}
       >
         <View style={[styles.modalContainer, { paddingBottom: bottom + 20 }]}>
           <Text style={styles.modalEyebrow}>MAKE AN OFFER</Text>
@@ -170,7 +197,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
             <ActivityIndicator accessibilityLabel="Loading your items" color={colors.primary} />
           ) : offerError ? (
             <View style={styles.fallback}>
-              <Text accessibilityRole="alert" style={styles.sectionTitle}>Couldn’t load your items.</Text>
+              <Text accessibilityRole="alert" style={styles.sectionTitle}>{offerError}</Text>
               <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={fetchMyItems}>
                 <Text style={styles.cancelButtonText}>Retry</Text>
               </TouchableOpacity>
@@ -186,7 +213,8 @@ export default function ItemDetailsScreen({ route, navigation }) {
               renderItem={({ item }) => (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  style={styles.offerCard}
+                  disabled={busy}
+                  style={[styles.offerCard, busy && { opacity: 0.5 }]}
                   onPress={() => handleExchangeRequest(item._id)}
                 >
                   <Text style={styles.offerName}>{item.name}</Text>
@@ -198,6 +226,7 @@ export default function ItemDetailsScreen({ route, navigation }) {
           <TouchableOpacity
             accessibilityRole="button"
             style={styles.cancelButton}
+            disabled={busy}
             onPress={() => setModalVisible(false)}
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>

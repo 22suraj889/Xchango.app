@@ -16,7 +16,18 @@ const User = require("../modules/auth/auth.model");
 const { Chat, Message } = require("../modules/chats/chat.model");
 const { generateAccessToken } = require("../config/jwt");
 const { initChatSocket, socketOptions } = require("../modules/chats/chat.socket");
-const server = http.createServer(app);
+let dropReply;
+let attempts = 0;
+const server = http.createServer((req, res) => {
+  if (dropReply && req.method === "POST" && req.url.endsWith("/messages") && ++attempts === 1) {
+    res.end = () => {
+      if (dropReply === "before") return res.destroy();
+      res.flushHeaders();
+      setTimeout(() => res.destroy(), 50);
+    };
+  }
+  app(req, res);
+});
 const io = new Server(server, socketOptions);
 app.set("io", io);
 initChatSocket(io);
@@ -124,6 +135,27 @@ async function run() {
   await expect(exact(reader, "After backlog")).toBeVisible();
   await expect.poll(counts, { timeout: 10000 }).toEqual([0, 0]);
   console.log("PASS: all 105 missed messages acknowledged across page boundaries");
+
+  // The peer can receive a socket event before the sender gets the HTTP response.
+  // Wait for the HTTP outcome before checking the number of stored messages.
+  const composer = writer.getByPlaceholder("Type a message...");
+  for (const timing of ["before", "after"]) {
+    attempts = 0;
+    dropReply = timing;
+    const body = "Interrupted " + timing;
+    await composer.fill(body);
+    await exact(writer, "Send").click();
+    const uncertain = exact(writer, "Delivery uncertain. Retry to check the chat.");
+    await expect.poll(async () => await uncertain.isVisible() || (await composer.inputValue()) === "").toBe(true);
+    if (timing === "after") await expect(uncertain).toBeVisible();
+    if (await uncertain.isVisible()) await exact(writer, "Retry").click();
+    await expect(composer).toHaveValue("");
+    expect(await Message.countDocuments({ chat: chat.id, text: body })).toBe(1);
+    await expect(exact(reader, body)).toHaveCount(1);
+    await expect(exact(writer, body)).toHaveCount(1);
+    if (timing === "after") expect(attempts).toBe(1);
+    console.log("PASS dropped chat reply", timing, "headers, POSTs", attempts, "saved once");
+  }
 }
 
 run().catch(error => {

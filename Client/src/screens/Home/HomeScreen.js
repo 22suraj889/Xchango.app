@@ -18,6 +18,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT } from "../../utils/network";
 import * as Location from "expo-location";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
@@ -46,7 +47,8 @@ export default function HomeScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [pagination, setPagination] = useState({ page: 1, hasMore: false });
-  const [location, setLocation] = useState(null);
+  // Undefined while resolving, null when the feed must run without location.
+  const [location, setLocation] = useState(undefined);
   const [modalVisible, setModalVisible] = useState(false);
   const [distance, setDistance] = useState("50"); // Default 50km
   const [draft, setDraft] = useState("");
@@ -54,18 +56,15 @@ export default function HomeScreen({ navigation }) {
   const [locationWarning, setLocationWarning] = useState("");
   const latestRequest = useRef(0);
   const [error, setError] = useState(null);
-  const initialFetchComplete = useRef(false);
-  const loadingMoreRef = useRef(false);
+  const inFlight = useRef(null);
 
-  // ─── Initial fetch ─────────────────────────────────────────
+  // Resolve location only. The focus effect owns the initial request too.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const profileLocation = getProfileLocation(user);
       if (profileLocation) {
         setLocation(profileLocation);
-        await fetchItems(profileLocation);
-        initialFetchComplete.current = true;
         return;
       }
 
@@ -75,23 +74,19 @@ export default function HomeScreen({ navigation }) {
           // Still fetch items without location filter
           if (!cancelled) {
             setLocationWarning("Location permission denied — showing all items");
-            await fetchItems(null);
-            initialFetchComplete.current = true;
+            setLocation(null);
           }
           return;
         }
         const loc = await Location.getCurrentPositionAsync({});
         if (!cancelled) {
           setLocation(loc.coords);
-          await fetchItems(loc.coords);
-          initialFetchComplete.current = true;
         }
       } catch (err) {
         console.log("Location error");
         if (!cancelled) {
           setLocationWarning("Location unavailable — showing all items");
-          await fetchItems(null);
-          initialFetchComplete.current = true;
+          setLocation(null);
         }
       }
     })();
@@ -101,12 +96,15 @@ export default function HomeScreen({ navigation }) {
   // ─── Fetch Items (exclude current user's) ──────────────────
   const fetchItems = useCallback(
     async (coords, page = 1, append = false) => {
+      // FlatList may reach the end while a tap is still being processed.
+      if (inFlight.current && (append || inFlight.current === page)) return;
+      inFlight.current = page;
       const request = ++latestRequest.current;
+      setError(null);
       if (append) {
         setLoadingMore(true);
       } else {
         setLoading(true);
-        setError(null);
       }
       try {
         const params = new URLSearchParams();
@@ -122,7 +120,7 @@ export default function HomeScreen({ navigation }) {
           params.append("excludeOwner", user._id);
         }
         const qs = params.toString();
-        const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`);
+        const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`, { timeout: READ_TIMEOUT });
         if (request !== latestRequest.current) return;
         const fetchedItems = data.items || [];
         setItems((currentItems) => {
@@ -136,9 +134,12 @@ export default function HomeScreen({ navigation }) {
         });
         setPagination(data.pagination || { page, hasMore: false });
       } catch (err) {
-        if (request === latestRequest.current) setError("Couldn’t load items.");
+        if (request === latestRequest.current) {
+          setError({ message: readError(err, "Couldn’t load items."), page });
+        }
       } finally {
         if (request === latestRequest.current) {
+          inFlight.current = null;
           setLoadingMore(false);
           setLoading(false);
         }
@@ -147,38 +148,36 @@ export default function HomeScreen({ navigation }) {
     [distance, user?._id]
   );
 
-  const loadMoreItems = useCallback(async () => {
-    if (
-      loading ||
-      loadingMoreRef.current ||
-      !pagination.hasMore
-    ) {
-      return;
-    }
-
-    loadingMoreRef.current = true;
-    try {
-      await fetchItems(location, pagination.page + 1, true);
-    } finally {
-      loadingMoreRef.current = false;
-    }
-  }, [fetchItems, loading, location, pagination.hasMore, pagination.page]);
+  const loadMoreItems = useCallback(() => {
+    if (loading || loadingMore || error || !pagination.hasMore) return;
+    fetchItems(location, pagination.page + 1, true);
+  }, [fetchItems, loading, loadingMore, error, location, pagination.hasMore, pagination.page]);
 
   const handleRefresh = () => fetchItems(location);
+  const retryPage = () => fetchItems(location, error.page, error.page > 1);
 
   const handleApplyFilter = () => {
     if (!/^\d+(\.\d+)?$/.test(draft.trim()) || !Number.isFinite(Number(draft)) || Number(draft) <= 0) {
       setFilterError("Enter a distance greater than zero.");
       return;
     }
-    // The focus effect reloads the feed when the applied distance changes.
-    setDistance(draft.trim());
+    // Never present the old search as results for a new distance.
+    if (draft.trim() !== distance) {
+      latestRequest.current++;
+      inFlight.current = null;
+      setLoadingMore(false);
+      setItems([]);
+      setError(null);
+      setPagination({ page: 1, hasMore: false });
+      setLoading(true);
+      setDistance(draft.trim());
+    }
     setModalVisible(false);
   };
 
   useFocusEffect(
     useCallback(() => {
-      if (initialFetchComplete.current) {
+      if (location !== undefined) {
         fetchItems(location);
       }
     }, [fetchItems, location])
@@ -264,16 +263,16 @@ export default function HomeScreen({ navigation }) {
 
       {(error || locationWarning) ? (
         <View style={styles.errorBanner}>
-          <Text accessibilityRole="alert" style={styles.errorText}>{error || locationWarning}</Text>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error?.message || locationWarning}</Text>
           {error && (
-            <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={handleRefresh}>
+            <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={retryPage}>
               <Text style={styles.filterBtn}>Retry</Text>
             </TouchableOpacity>
           )}
         </View>
       ) : null}
 
-      {loading ? (
+      {loading && !items.length ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Finding items near you...</Text>
@@ -295,6 +294,10 @@ export default function HomeScreen({ navigation }) {
                 style={styles.loadingMore}
                 color={colors.primary}
               />
+            ) : pagination.hasMore && !error && !loading ? (
+              <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={loadMoreItems}>
+                <Text style={styles.filterBtn}>Load more</Text>
+              </TouchableOpacity>
             ) : null
           }
         />

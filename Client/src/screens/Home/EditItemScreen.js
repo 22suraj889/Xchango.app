@@ -8,13 +8,13 @@ import {
   Image,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Platform,
   KeyboardAvoidingView,
   Switch,
 } from "react-native";
 import useListingPhotos, { MAX_IMAGES } from "../../utils/useListingPhotos";
 import { prepareListing } from "../../utils/listingForm";
+import { createListingSubmission } from "../../utils/listingSubmission";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import SuccessModal from "../../components/SuccessModal";
@@ -42,29 +42,26 @@ export default function EditItemScreen({ route, navigation }) {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
+  const [submit] = useState(() => createListingSubmission(client, item._id));
+  const [result, setResult] = useState({});
 
   const handleSubmit = async () => {
-    if (processing || loading) return;
+    if (processing || loading || successVisible) return;
     const { errors: validationErrors, payload } = prepareListing({
       name, description, worth, images, phone, houseNumber, building, landmark,
       city, state, pincode, isForExchange,
     });
-    setErrors(validationErrors);
-    if (!payload) return;
+    if (!result.needsCheck) {
+      setErrors(validationErrors);
+      if (!payload) return;
+    }
 
     setLoading(true);
-    try {
-      const { data } = await client.put(`/items/${item._id}`, payload);
-
-      if (data.success) {
-        setSuccessVisible(true);
-      }
-    } catch (error) {
-      const msg = error.response?.data?.error || "Failed to update item.";
-      Alert.alert("Error", msg);
-    } finally {
-      setLoading(false);
-    }
+    const outcome = await submit(result.needsCheck ? undefined : payload);
+    if (!outcome) return; // A concurrent tap is handled by the original submission.
+    setResult(outcome);
+    setSuccessVisible(!!outcome.success);
+    setLoading(false);
   };
 
   const handleSuccessContinue = () => {
@@ -252,6 +249,9 @@ export default function EditItemScreen({ route, navigation }) {
         </View>
 
         {/* ─── Submit ─────────────────────────────────────── */}
+        {!!result.message && (
+          <Text accessibilityRole="alert" style={styles.notice}>{result.message}</Text>
+        )}
         <TouchableOpacity
           accessibilityRole="button"
           style={[styles.submitBtn, (loading || processing) && styles.submitBtnDisabled]}
@@ -262,7 +262,7 @@ export default function EditItemScreen({ route, navigation }) {
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.submitBtnText}>Save Changes</Text>
+            <Text style={styles.submitBtnText}>{result.needsCheck ? "Check My Items" : "Save Changes"}</Text>
           )}
         </TouchableOpacity>
 
@@ -428,6 +428,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: "600",
   },
+  notice: { marginHorizontal: 16, marginTop: 12, color: colors.text, fontSize: 15 },
   submitBtn: {
     backgroundColor: colors.primary,
     marginHorizontal: 16,

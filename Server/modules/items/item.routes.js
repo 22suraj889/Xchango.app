@@ -23,6 +23,9 @@ router.get("/mine", auth, getMyItems);
 router.get("/:id", getItemById);
 
 // Signed-in users supply name, images, phone, city, state and pincode. Returns the created item (201).
+// Use a fresh operationId (UUID v4) per submission. While the listing exists,
+// the same owner and ID return that listing for the original payload, or 409
+// for different content. Only /mine exposes the ID for checking lost replies.
 // Missing fields or an empty image list return 400. Oversized payloads return 413.
 router.post("/", auth, createItem);
 

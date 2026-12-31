@@ -1,3 +1,5 @@
+const { readError, READ_TIMEOUT, WRITE_TIMEOUT } = require("./network");
+
 // One inbox per signed-in drawer. Count includes notifications beyond the loaded pages.
 function createInbox(client) {
   let state = { rows: [], unread: null, next: null, busy: null, error: null };
@@ -11,7 +13,7 @@ function createInbox(client) {
   async function refreshCount() {
     const request = ++countRequest;
     try {
-      const { data } = await client.get("/notifications/unread-count");
+      const { data } = await client.get("/notifications/unread-count", { timeout: READ_TIMEOUT });
       if (request === countRequest) update({ unread: data.unreadCount });
     } catch {
       if (request === countRequest) update({ unread: null });
@@ -23,7 +25,7 @@ function createInbox(client) {
     update({ busy: page === 1 ? "refresh" : "more", error: null });
     try {
       const [{ data }] = await Promise.all([
-        client.get("/notifications", { params: { page, limit: 20 } }),
+        client.get("/notifications", { params: { page, limit: 20 }, timeout: READ_TIMEOUT }),
         refreshCount(),
       ]);
       // A new arrival can shift a row across a page boundary while scrolling.
@@ -34,8 +36,8 @@ function createInbox(client) {
         rows: Array.from(rows.values()),
         next: page < data.pagination.pages ? page + 1 : null,
       });
-    } catch {
-      update({ error: "Couldn’t load notifications. Please try again." });
+    } catch (error) {
+      update({ error: readError(error, "Couldn’t load notifications. Please try again.") });
     } finally {
       update({ busy: null });
     }
@@ -45,11 +47,11 @@ function createInbox(client) {
     if (state.busy) return;
     update({ busy: "save", error: null });
     try {
-      await client.put(path);
+      await client.put(path, undefined, { timeout: WRITE_TIMEOUT });
       update({ rows: state.rows.map(row => matches(row) ? { ...row, read: true } : row) });
       await refreshCount();
     } catch {
-      update({ error: "Couldn’t update read status. Refresh to check and try again." });
+      update({ error: "Couldn’t confirm read status. Refresh to check before trying again." });
     } finally {
       update({ busy: null });
     }

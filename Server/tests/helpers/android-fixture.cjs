@@ -33,7 +33,26 @@ async function startFixture() {
   const { initChatSocket, socketOptions } = require("../../modules/chats/chat.socket");
 
   let offline = false;
-  const server = http.createServer(app);
+  let listingsOffline = false;
+  let messagePosts = null;
+  let afterHeaders = false;
+  const server = http.createServer((req, res) => {
+    if (listingsOffline && req.method === "GET" && req.url === "/api/items/mine") {
+      req.destroy();
+      return;
+    }
+    // Fault injection is confined to this disposable loopback server. Let the
+    // controller commit normally, then close before returning the first reply.
+    if (messagePosts !== null && req.method === "POST" &&
+        /^\/api\/chats\/[^/]+\/messages$/.test(req.url) && ++messagePosts === 1) {
+      res.end = () => {
+        if (!afterHeaders) return res.destroy();
+        res.flushHeaders();
+        setTimeout(() => res.destroy(), 50);
+      };
+    }
+    app(req, res);
+  });
   const io = new Server(server, {
     ...socketOptions,
     allowRequest(req, done) {
@@ -93,6 +112,11 @@ async function startFixture() {
     const sockets = () => [...io.sockets.sockets.values()].filter(socket => socket.user.userId === ownerId);
     return {
       owner, requester, close,
+      setListingsOffline(value) { listingsOffline = value; },
+      dropMessageResponse(timing) {
+        messagePosts = 0;
+        afterHeaders = timing === "after";
+      },
       createListing: () => listing("TestLamp", 0, 125),
       request: () => post("exchanges/request", {
         requestedItemId: requested.item._id, offeredItemId: offered.item._id,
@@ -122,7 +146,7 @@ async function startFixture() {
           Item.find({ owner: ownerId }).sort({ createdAt: -1 }).lean(),
         ]);
         return {
-          exchanges, chats: chats.length,
+          exchanges, chats: chats.length, messagePosts,
           joined: sockets().some(socket => chats.some(chat => socket.rooms.has("chat:" + chat._id))),
           unread: messages.filter(m => String(m.sender) !== ownerId && !m.seen).length,
           messages: messages.map(({ text, seen, sender }) => ({
