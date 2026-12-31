@@ -54,6 +54,19 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    refreshReceipts: {
+      type: [{
+        _id: false,
+        requestDigest: String,
+        previousDigest: String,
+        nextDigest: String,
+        jti: String,
+        iat: Number,
+        expiresAt: Date,
+      }],
+      select: false,
+      default: undefined,
+    },
     // Address Fields
     houseNumber: {
       type: String,
@@ -151,6 +164,7 @@ userSchema.methods.toJSON = function () {
   const user = this.toObject();
   delete user.password;
   delete user.refreshTokens;
+  delete user.refreshReceipts;
   delete user.__v;
   return user;
 };

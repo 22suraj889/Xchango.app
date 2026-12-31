@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useMemo } from "react";
 import {
   createDrawerNavigator,
   DrawerContentScrollView,
@@ -11,6 +11,9 @@ import MyItemsStack from "./MyItemsStack";
 import ChatStack from "./ChatStack";
 import ExchangesListScreen from "../screens/Exchanges/ExchangesListScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
+import NotificationsScreen, { NotificationLabel } from "../screens/Notifications/NotificationsScreen";
+import { createInbox } from "../utils/notifications";
+import client from "../api/client";
 import { AuthContext } from "../context/AuthContext";
 import { colors } from "../theme";
 
@@ -37,6 +40,9 @@ function CustomDrawerContent(props) {
 }
 
 export default function AppDrawer() {
+  const { user } = useContext(AuthContext);
+  const inbox = useMemo(() => createInbox(client), [user._id]);
+
   return (
     <Drawer.Navigator
       initialRouteName="Home"
@@ -58,18 +64,24 @@ export default function AppDrawer() {
       <Drawer.Screen name="Exchanges" component={ExchangesListScreen} />
       <Drawer.Screen name="Chats" component={ChatStack} />
       <Drawer.Screen name="Profile" component={ProfileScreen} />
+      <Drawer.Screen
+        name="Notifications"
+        options={{ drawerLabel: ({ color }) => <NotificationLabel color={color} inbox={inbox} /> }}
+      >
+        {() => <NotificationsScreen key={user._id} inbox={inbox} />}
+      </Drawer.Screen>
     </Drawer.Navigator>
   );
 }
 
 const styles = StyleSheet.create({
   drawerContainer: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "space-between",
     backgroundColor: colors.surface,
   },
   drawerItems: {
-    flex: 1,
+    flexGrow: 1,
   },
   logoutSection: {
     borderTopWidth: 1,

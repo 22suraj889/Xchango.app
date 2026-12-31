@@ -53,6 +53,8 @@ const geocodeAddress = async (address) => {
   try {
     const baseUrl = DISTANCE_MATRIX_GEOCODING_URL.replace(/\/$/, "");
     const response = await axios.get(`${baseUrl}/json`, {
+      timeout: 5000,
+      maxRedirects: 0,
       params: {
         address,
         key: DISTANCE_MATRIX_GEOCODING_API_KEY,
@@ -80,7 +82,7 @@ const geocodeAddress = async (address) => {
 
     return { coordinates: [longitude, latitude] };
   } catch (error) {
-    console.error("Geocoding error:", error.message);
+    console.error("Geocoding failed.");
     return null;
   }
 }

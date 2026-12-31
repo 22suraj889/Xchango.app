@@ -1,7 +1,9 @@
 const mongoose = require("mongoose");
+const { indexOperations } = require("../../utils/operation");
 
 const itemSchema = new mongoose.Schema(
   {
+    operationHash: { type: String, immutable: true, select: false },
     name: {
       type: String,
       required: [true, "Item name is required"],
@@ -96,6 +98,11 @@ const itemSchema = new mongoose.Schema(
       enum: ["AVAILABLE", "PENDING", "EXCHANGED"],
       default: "AVAILABLE",
     },
+    pendingExchange: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Exchange",
+      select: false,
+    },
     isForExchange: {
       type: Boolean,
       default: true,
@@ -112,6 +119,7 @@ itemSchema.index({ location: "2dsphere" });
 // Index for filtering by status and owner
 itemSchema.index({ status: 1 });
 itemSchema.index({ owner: 1 });
+indexOperations(itemSchema, "owner");
 
 const Item = mongoose.model("Item", itemSchema);
 

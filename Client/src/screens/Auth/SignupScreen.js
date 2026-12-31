@@ -7,18 +7,47 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
-  ScrollView,
 } from "react-native";
-import * as Google from "expo-auth-session/providers/google";
-import * as WebBrowser from "expo-web-browser";
+import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
+import { retrySeconds, secondsLeft } from "../../utils/otpRetry";
 
-WebBrowser.maybeCompleteAuthSession();
+function useResend(destination, verified) {
+  const [retry, setRetry] = useState(null);
+  const [now, setNow] = useState(Date.now);
+  const active = !verified && retry?.destination === destination;
+  const seconds = active ? secondsLeft(retry.deadline, now) : 0;
+  const waiting = seconds > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
 
-const GOOGLE_CLIENT_ID =
-  "505460267737-bfp8hag9g7k17aurghucp43rt9lt0ltk.apps.googleusercontent.com";
+  function start(response) {
+    const sentAt = Date.now();
+    setNow(sentAt);
+    setRetry({ destination, deadline: sentAt + retrySeconds(response) * 1000 });
+  }
+
+  return {
+    start,
+    waiting,
+    label: verified ? "Verified" : waiting ? `Retry ${seconds}s` : active ? "Resend" : "Send OTP",
+  };
+}
+
+function verificationError(error, fallback) {
+  const response = error.response;
+  if (response?.status === 429) return `Too many attempts. Try again in ${retrySeconds(response)}s.`;
+  if (response?.data?.error === "Invalid OTP.") {
+    return "Invalid or expired code. Check it or request a new one.";
+  }
+  return response?.data?.error || fallback;
+}
 
 export default function SignupScreen({ navigation }) {
   // ── Form fields ──
@@ -40,10 +69,15 @@ export default function SignupScreen({ navigation }) {
   const [emailOtp, setEmailOtp] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
   const [emailOtpError, setEmailOtpError] = useState("");
+  const [phoneOtpError, setPhoneOtpError] = useState("");
+  const [emailStatus, setEmailStatus] = useState("");
+  const [phoneStatus, setPhoneStatus] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
   const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
+  const emailRetry = useResend(formData.email.trim().toLowerCase(), emailVerified);
+  const phoneRetry = useResend(formData.phone.trim().replace(/^\+?91(?=\d{10}$)/, ""), phoneVerified);
 
   // ── Loading states ──
   const [emailOtpSending, setEmailOtpSending] = useState(false);
@@ -53,20 +87,7 @@ export default function SignupScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  const { signup, googleLogin } = useContext(AuthContext);
-
-  // ── Google Auth ──
-  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    clientId: GOOGLE_CLIENT_ID,
-  });
-
-  useEffect(() => {
-    if (response?.type === "success") {
-      handleGoogleSignup(response.params.id_token);
-    } else if (response?.type === "error") {
-      Alert.alert("Error", "Google sign-in failed. Please try again.");
-    }
-  }, [response]);
+  const { signup } = useContext(AuthContext);
 
   const handleChange = (key, value) => {
     setFormData({ ...formData, [key]: value });
@@ -74,6 +95,8 @@ export default function SignupScreen({ navigation }) {
 
   // ── Email OTP ──
   const handleSendEmailOtp = async () => {
+    if (emailRetry.waiting) return;
+    setEmailStatus("");
     if (!formData.email) {
       setEmailOtpError("Please enter your email first");
       return;
@@ -83,18 +106,27 @@ export default function SignupScreen({ navigation }) {
     try {
       const { data } = await client.post("/auth/send-email-otp", { email: formData.email });
       if (data.success) {
-        Alert.alert("Success", "OTP sent to your email.");
+        emailRetry.start();
+        setEmailOtp("");
+        setEmailStatus("OTP sent to your email.");
       }
     } catch (error) {
-      setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
+      if (error.response?.status === 429) {
+        emailRetry.start(error.response);
+        setEmailOtpError("Too many requests. Wait before sending another code.");
+      } else {
+        setEmailOtpError(error.response?.data?.error || "Failed to send email OTP");
+      }
     } finally {
       setEmailOtpSending(false);
     }
   };
 
   const handleVerifyEmailOtp = async () => {
+    setEmailStatus("");
+    setEmailOtpError("");
     if (!emailOtp) {
-      Alert.alert("Error", "Please enter the email OTP");
+      setEmailOtpError("Please enter the email OTP");
       return;
     }
     setEmailOtpVerifying(true);
@@ -106,10 +138,10 @@ export default function SignupScreen({ navigation }) {
       if (data.success) {
         setEmailVerified(true);
         setEmailVerificationToken(data.token);
-        Alert.alert("Success", "Email verified!");
+        setEmailStatus("Email verified!");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Invalid email OTP");
+      setEmailOtpError(verificationError(error, "Invalid email OTP"));
     } finally {
       setEmailOtpVerifying(false);
     }
@@ -117,26 +149,38 @@ export default function SignupScreen({ navigation }) {
 
   // ── Phone OTP ──
   const handleSendPhoneOtp = async () => {
+    if (phoneRetry.waiting) return;
+    setPhoneStatus("");
     if (!formData.phone) {
-      Alert.alert("Error", "Please enter your phone number first");
+      setPhoneOtpError("Please enter your phone number first");
       return;
     }
     setPhoneOtpSending(true);
+    setPhoneOtpError("");
     try {
       const { data } = await client.post("/auth/send-phone-otp", { phone: formData.phone });
       if (data.success) {
-        Alert.alert("Success", "OTP sent to your phone.");
+        phoneRetry.start();
+        setPhoneOtp("");
+        setPhoneStatus("OTP sent to your phone.");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to send phone OTP");
+      if (error.response?.status === 429) {
+        phoneRetry.start(error.response);
+        setPhoneOtpError("Too many requests. Wait before sending another code.");
+      } else {
+        setPhoneOtpError(error.response?.data?.error || "Failed to send phone OTP");
+      }
     } finally {
       setPhoneOtpSending(false);
     }
   };
 
   const handleVerifyPhoneOtp = async () => {
+    setPhoneStatus("");
+    setPhoneOtpError("");
     if (!phoneOtp) {
-      Alert.alert("Error", "Please enter the phone OTP");
+      setPhoneOtpError("Please enter the phone OTP");
       return;
     }
     setPhoneOtpVerifying(true);
@@ -148,10 +192,10 @@ export default function SignupScreen({ navigation }) {
       if (data.success) {
         setPhoneVerified(true);
         setPhoneVerificationToken(data.token);
-        Alert.alert("Success", "Phone verified!");
+        setPhoneStatus("Phone verified!");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Invalid phone OTP");
+      setPhoneOtpError(verificationError(error, "Invalid phone OTP"));
     } finally {
       setPhoneOtpVerifying(false);
     }
@@ -187,26 +231,11 @@ export default function SignupScreen({ navigation }) {
     }
   };
 
-  // ── Google ──
-  const handleGoogleSignup = async (idToken) => {
-    setGoogleLoading(true);
-    const result = await googleLogin(idToken);
-    setGoogleLoading(false);
-    if (!result.success) {
-      Alert.alert("Google Sign-Up Failed", result.error);
-    }
-  };
-
-  const canSubmit = emailVerified && phoneVerified && !loading;
+  const canSubmit = emailVerified && phoneVerified && !loading && !googleLoading;
 
   return (
-    <ScrollView 
-      style={{ flex: 1 }}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <Text style={styles.title}>Create Account</Text>
+    <AuthForm contentContainerStyle={styles.container}>
+      <Text accessibilityRole="header" style={styles.title}>Create Account</Text>
       <Text style={styles.subtitle}>
         Join the community and give good things a second life.
       </Text>
@@ -215,6 +244,7 @@ export default function SignupScreen({ navigation }) {
       <Text style={styles.sectionTitle}>Account Details</Text>
       <TextInput
         style={styles.input}
+        accessibilityLabel="Username"
         placeholder="Username"
         value={formData.username}
         onChangeText={(t) => handleChange("username", t)}
@@ -222,6 +252,7 @@ export default function SignupScreen({ navigation }) {
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Password"
         placeholder="Password"
         value={formData.password}
         onChangeText={(t) => handleChange("password", t)}
@@ -235,25 +266,30 @@ export default function SignupScreen({ navigation }) {
       <View style={styles.otpRow}>
         <TextInput
           style={[styles.input, styles.otpInput]}
+          accessibilityLabel="Email"
           placeholder="Email"
           value={formData.email}
           onChangeText={(t) => {
             handleChange("email", t);
             setEmailOtpError("");
+            setEmailStatus("");
+            setEmailOtp("");
           }}
           keyboardType="email-address"
           autoCapitalize="none"
-          editable={!emailVerified}
+          editable={!emailVerified && !emailOtpSending && !emailOtpVerifying}
         />
         <TouchableOpacity
-          style={[styles.otpButton, emailVerified && styles.disabledButton]}
+          accessibilityRole="button"
+          style={[styles.otpButton, (emailVerified || emailRetry.waiting) && styles.disabledButton]}
+          accessibilityLabel={emailRetry.label + " (email)"}
           onPress={handleSendEmailOtp}
-          disabled={emailOtpSending || emailVerified}
+          disabled={emailOtpSending || emailOtpVerifying || emailVerified || emailRetry.waiting}
         >
           {emailOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Text style={styles.otpButtonText}>Send OTP</Text>
+            <Text style={styles.otpButtonText}>{emailRetry.label}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -261,11 +297,16 @@ export default function SignupScreen({ navigation }) {
         <Text style={styles.errorText} accessibilityRole="alert">
           {emailOtpError}
         </Text>
+      ) : emailStatus ? (
+        <Text style={styles.statusText} accessibilityLiveRegion="polite" role="status">
+          {emailStatus}
+        </Text>
       ) : null}
       {!emailVerified && (
         <View style={styles.otpRow}>
           <TextInput
             style={[styles.input, styles.otpInput]}
+            accessibilityLabel="Email OTP"
             placeholder="Email OTP"
             value={emailOtp}
             onChangeText={setEmailOtp}
@@ -273,9 +314,11 @@ export default function SignupScreen({ navigation }) {
             maxLength={6}
           />
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.verifyButton}
+            accessibilityLabel="Verify email OTP"
             onPress={handleVerifyEmailOtp}
-            disabled={emailOtpVerifying}
+            disabled={emailOtpSending || emailOtpVerifying}
           >
             {emailOtpVerifying ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -293,28 +336,46 @@ export default function SignupScreen({ navigation }) {
       <View style={styles.otpRow}>
         <TextInput
           style={[styles.input, styles.otpInput]}
-          placeholder="Phone (+1234567890)"
+          accessibilityLabel="Phone (10 digits or +91)"
+          placeholder="Phone (10 digits or +91)"
           value={formData.phone}
-          onChangeText={(t) => handleChange("phone", t)}
+          onChangeText={(t) => {
+            handleChange("phone", t);
+            setPhoneOtpError("");
+            setPhoneStatus("");
+            setPhoneOtp("");
+          }}
           keyboardType="phone-pad"
-          editable={!phoneVerified}
+          editable={!phoneVerified && !phoneOtpSending && !phoneOtpVerifying}
         />
         <TouchableOpacity
-          style={[styles.otpButton, phoneVerified && styles.disabledButton]}
+          accessibilityRole="button"
+          style={[styles.otpButton, (phoneVerified || phoneRetry.waiting) && styles.disabledButton]}
+          accessibilityLabel={phoneRetry.label + " (phone)"}
           onPress={handleSendPhoneOtp}
-          disabled={phoneOtpSending || phoneVerified}
+          disabled={phoneOtpSending || phoneOtpVerifying || phoneVerified || phoneRetry.waiting}
         >
           {phoneOtpSending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Text style={styles.otpButtonText}>Send OTP</Text>
+            <Text style={styles.otpButtonText}>{phoneRetry.label}</Text>
           )}
         </TouchableOpacity>
       </View>
+      {phoneOtpError ? (
+        <Text style={styles.errorText} accessibilityRole="alert">
+          {phoneOtpError}
+        </Text>
+      ) : phoneStatus ? (
+        <Text style={styles.statusText} accessibilityLiveRegion="polite" role="status">
+          {phoneStatus}
+        </Text>
+      ) : null}
       {!phoneVerified && (
         <View style={styles.otpRow}>
           <TextInput
             style={[styles.input, styles.otpInput]}
+            accessibilityLabel="Phone OTP"
             placeholder="Phone OTP"
             value={phoneOtp}
             onChangeText={setPhoneOtp}
@@ -322,9 +383,11 @@ export default function SignupScreen({ navigation }) {
             maxLength={6}
           />
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.verifyButton}
+            accessibilityLabel="Verify phone OTP"
             onPress={handleVerifyPhoneOtp}
-            disabled={phoneOtpVerifying}
+            disabled={phoneOtpSending || phoneOtpVerifying}
           >
             {phoneOtpVerifying ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -339,36 +402,42 @@ export default function SignupScreen({ navigation }) {
       <Text style={styles.sectionTitle}>Address</Text>
       <TextInput
         style={styles.input}
+        accessibilityLabel="House Number (required)"
         placeholder="House Number *"
         value={formData.houseNumber}
         onChangeText={(t) => handleChange("houseNumber", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Building / Apartment (required)"
         placeholder="Building / Apartment *"
         value={formData.building}
         onChangeText={(t) => handleChange("building", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Landmark (optional)"
         placeholder="Landmark (optional)"
         value={formData.landmark}
         onChangeText={(t) => handleChange("landmark", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="City (required)"
         placeholder="City *"
         value={formData.city}
         onChangeText={(t) => handleChange("city", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="State (required)"
         placeholder="State *"
         value={formData.state}
         onChangeText={(t) => handleChange("state", t)}
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Pincode (required)"
         placeholder="Pincode *"
         value={formData.pincode}
         onChangeText={(t) => handleChange("pincode", t)}
@@ -376,6 +445,7 @@ export default function SignupScreen({ navigation }) {
       />
       <TextInput
         style={styles.input}
+        accessibilityLabel="Country"
         placeholder="Country"
         value={formData.country}
         onChangeText={(t) => handleChange("country", t)}
@@ -383,7 +453,9 @@ export default function SignupScreen({ navigation }) {
 
       {/* ── Submit ── */}
       <TouchableOpacity
+        accessibilityRole="button"
         style={[styles.button, !canSubmit && styles.disabledButton]}
+        accessibilityLabel="Create Account"
         onPress={handleSignup}
         disabled={!canSubmit}
       >
@@ -401,28 +473,17 @@ export default function SignupScreen({ navigation }) {
         <View style={styles.dividerLine} />
       </View>
 
-      <TouchableOpacity
-        style={styles.googleButton}
-        onPress={() => promptAsync()}
-        disabled={!request || loading || googleLoading}
-      >
-        {googleLoading ? (
-          <ActivityIndicator color="#333" />
-        ) : (
-          <>
-            <Text style={styles.googleIcon}>G</Text>
-            <Text style={styles.googleButtonText}>Continue with Google</Text>
-          </>
-        )}
-      </TouchableOpacity>
+      <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
 
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.link}
+        disabled={loading || googleLoading}
         onPress={() => navigation.goBack()}
       >
         <Text style={styles.linkText}>Already have an account? Login</Text>
       </TouchableOpacity>
-    </ScrollView>
+    </AuthForm>
   );
 }
 
@@ -433,7 +494,7 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: "center",
     padding: 24,
-    paddingTop: 36,
+    paddingTop: 20,
     backgroundColor: colors.background,
   },
   title: {
@@ -459,6 +520,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 14,
@@ -469,13 +531,21 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   otpRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    marginBottom: 4,
+    marginBottom: 12,
   },
   otpInput: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 196,
+    marginBottom: 0,
+  },
+  statusText: {
+    color: "#176539",
+    fontSize: 13,
+    marginBottom: 8,
   },
   errorText: {
     color: "#B00020",
@@ -483,6 +553,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   otpButton: {
+    minHeight: 48,
     backgroundColor: colors.primary,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -492,6 +563,7 @@ const styles = StyleSheet.create({
     minWidth: 90,
   },
   verifyButton: {
+    minHeight: 48,
     backgroundColor: colors.success,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -506,6 +578,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   button: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     padding: 15,
     borderRadius: 8,
@@ -536,33 +610,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
   },
-  googleButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 15,
-    borderRadius: 8,
-  },
-  googleIcon: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#4285F4",
-    marginRight: 10,
-  },
-  googleButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: colors.text,
-  },
   link: {
-    marginTop: 20,
+    marginTop: 8,
+    minHeight: 48,
+    justifyContent: "center",
     marginBottom: 40,
     alignItems: "center",
   },
   linkText: {
+    textAlign: "center",
     color: colors.primary,
     fontSize: 16,
   },

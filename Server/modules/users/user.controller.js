@@ -1,10 +1,9 @@
 const User = require("../auth/auth.model");
 const {
-  generateOTP,
-  storeOTP,
-  verifyOTP,
-  sendOTP,
-  sendEmailOTP,
+  otpUnavailable,
+  requestOTP,
+  consumeOTP,
+  matchesProof,
 } = require("../../utils/otp.util");
 const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
 const { verifyVerificationToken } = require("../../config/jwt");
@@ -76,9 +75,10 @@ const updateUsername = async (req, res, next) => {
 
 const sendEmailUpdateOtp = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newEmail } = req.body;
 
-    if (!newEmail) {
+    if (typeof newEmail !== "string" || !newEmail.trim()) {
       return res.status(400).json({
         success: false,
         error: "New email is required.",
@@ -87,7 +87,7 @@ const sendEmailUpdateOtp = async (req, res, next) => {
 
     // Check if email is already in use
     const existing = await User.findOne({
-      email: newEmail.toLowerCase(),
+      email: newEmail.trim().toLowerCase(),
       _id: { $ne: req.user.userId },
     });
 
@@ -98,9 +98,7 @@ const sendEmailUpdateOtp = async (req, res, next) => {
       });
     }
 
-    const code = generateOTP();
-    storeOTP(newEmail.toLowerCase(), code);
-    await sendEmailOTP(newEmail, code);
+    await requestOTP("update-email", newEmail, req.user.userId);
 
     res.json({
       success: true,
@@ -115,9 +113,10 @@ const sendEmailUpdateOtp = async (req, res, next) => {
 
 const updateEmail = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newEmail, otp } = req.body;
 
-    if (!newEmail || !otp) {
+    if (typeof newEmail !== "string" || !newEmail.trim() || typeof otp !== "string" || !otp) {
       return res.status(400).json({
         success: false,
         error: "New email and OTP are required.",
@@ -125,7 +124,7 @@ const updateEmail = async (req, res, next) => {
     }
 
     // Verify OTP
-    const otpValid = verifyOTP(newEmail.toLowerCase(), otp);
+    const otpValid = await consumeOTP("update-email", newEmail, otp, req.user.userId);
     if (!otpValid) {
       return res.status(400).json({
         success: false,
@@ -135,7 +134,7 @@ const updateEmail = async (req, res, next) => {
 
     const user = await User.findByIdAndUpdate(
       req.user.userId,
-      { email: newEmail.toLowerCase() },
+      { email: newEmail.trim().toLowerCase(), emailVerified: true },
       { new: true, runValidators: true }
     );
 
@@ -153,18 +152,17 @@ const updateEmail = async (req, res, next) => {
 
 const sendPhoneUpdateOtp = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newPhone } = req.body;
 
-    if (!newPhone) {
+    if (typeof newPhone !== "string" || !newPhone.trim()) {
       return res.status(400).json({
         success: false,
         error: "New phone number is required.",
       });
     }
 
-    const code = generateOTP();
-    storeOTP(newPhone, code);
-    await sendOTP(newPhone, code);
+    await requestOTP("update-phone", newPhone, req.user.userId);
 
     res.json({
       success: true,
@@ -179,9 +177,10 @@ const sendPhoneUpdateOtp = async (req, res, next) => {
 
 const updatePhone = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { newPhone, otp } = req.body;
 
-    if (!newPhone || !otp) {
+    if (typeof newPhone !== "string" || !newPhone.trim() || typeof otp !== "string" || !otp) {
       return res.status(400).json({
         success: false,
         error: "New phone number and OTP are required.",
@@ -189,7 +188,7 @@ const updatePhone = async (req, res, next) => {
     }
 
     // Verify OTP
-    const otpValid = verifyOTP(newPhone, otp);
+    const otpValid = await consumeOTP("update-phone", newPhone, otp, req.user.userId);
     if (!otpValid) {
       return res.status(400).json({
         success: false,
@@ -199,7 +198,7 @@ const updatePhone = async (req, res, next) => {
 
     const user = await User.findByIdAndUpdate(
       req.user.userId,
-      { phone: newPhone },
+      { phone: newPhone, phoneVerified: true },
       { new: true, runValidators: true }
     );
 
@@ -298,6 +297,7 @@ const completeProfile = async (req, res, next) => {
       country: country || "India",
     };
 
+    if (phone && otpUnavailable(res)) return;
     if (phone && phoneVerificationToken) {
       // Verify the signed token
       let decodedPhone;
@@ -310,7 +310,7 @@ const completeProfile = async (req, res, next) => {
         });
       }
 
-      if (decodedPhone.phone !== phone) {
+      if (!matchesProof(decodedPhone, "phone", phone)) {
         return res.status(400).json({
           success: false,
           error: "Phone number mismatch with verification token.",

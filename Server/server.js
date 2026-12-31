@@ -4,7 +4,8 @@ const { Server } = require("socket.io");
 const app = require("./app");
 const connectDB = require("./config/db");
 const { PORT } = require("./config/env");
-const { initChatSocket } = require("./modules/chats/chat.socket");
+const { startEmailWorker } = require("./modules/exchanges/acceptanceEmail");
+const { initChatSocket, socketOptions } = require("./modules/chats/chat.socket");
 
 // ─── Create HTTP Server ────────────────────────────────────
 
@@ -12,12 +13,7 @@ const server = http.createServer(app);
 
 // ─── Setup Socket.IO ───────────────────────────────────────
 
-const io = new Server(server, {
-  cors: {
-    origin: "*", // Tighten in production
-    methods: ["GET", "POST"],
-  },
-});
+const io = new Server(server, socketOptions);
 
 // Make io accessible in routes (for emitting events from controllers)
 app.set("io", io);
@@ -31,6 +27,7 @@ const start = async () => {
   try {
     // Connect to MongoDB
     await connectDB();
+    startEmailWorker();
 
     // Start listening
     server.listen(PORT, () => {
@@ -39,7 +36,7 @@ const start = async () => {
       console.log(`📚 API base: http://localhost:${PORT}/api\n`);
     });
   } catch (error) {
-    console.error("Failed to start server:", error.message);
+    console.error("Failed to start server.");
     process.exit(1);
   }
 };

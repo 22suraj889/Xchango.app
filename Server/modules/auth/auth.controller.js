@@ -1,4 +1,6 @@
 const User = require("./auth.model");
+const { randomBytes, randomUUID } = require("node:crypto");
+const env = require("../../config/env");
 const {
   generateRefreshToken,
   verifyRefreshToken,
@@ -7,35 +9,75 @@ const {
   generateAccessToken,
 } = require("../../config/jwt");
 const { verifyGoogleToken } = require("../../config/google");
-const { hashToken, compareToken } = require("../../utils/token.util");
+const { hashToken } = require("../../utils/token.util");
+const { sessionResponse, clearSession, refreshCredential } = require("../../utils/webSession");
 const {
-  generateOTP,
-  storeOTP,
-  verifyOTP,
-  sendOTP,
-  sendEmailOTP,
+  otpUnavailable,
+  requestOTP,
+  consumeOTP,
+  matchesProof,
 } = require("../../utils/otp.util");
 const { buildFullAddress, geocodeAddress } = require("../../utils/geo.util");
 
-/**
- * Helper: generate token pair and store hashed refresh token on user.
- */
-const generateTokenPair = async (user) => {
+function nativeRequestDigest(req) {
+  if (req.webSession || req.headers?.origin !== undefined) return null;
+  const id = req.headers?.["x-refresh-request-id"];
+  if (id === undefined) return null;
+  if (typeof id !== "string" || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) {
+    return false;
+  }
+  return hashToken(id.toLowerCase());
+}
+
+async function activeReceipt(userId, previousDigest, requestDigest) {
+  // Read both fields in one snapshot. A later rotation, logout or eviction
+  // removes the successor from the active set even if its receipt remains.
+  const row = await User.findById(userId).select("refreshTokens +refreshReceipts").lean();
+  return row?.refreshReceipts?.find(receipt =>
+    receipt.previousDigest === previousDigest && receipt.requestDigest === requestDigest &&
+    receipt.expiresAt > new Date() && row.refreshTokens.includes(receipt.nextDigest)
+  );
+}
+
+const generateTokenPair = async (user, currentToken, requestDigest) => {
   const payload = { userId: user._id, email: user.email };
 
   const accessToken = generateAccessToken(payload);
-  const refreshToken = generateRefreshToken(payload);
+  const issuance = requestDigest ? { jti: randomUUID(), iat: Math.floor(Date.now() / 1000) } : undefined;
+  const refreshToken = generateRefreshToken(payload, issuance);
 
-  // Hash and store the refresh token
-  const hashedRefresh = await hashToken(refreshToken);
-  user.refreshTokens.push(hashedRefresh);
-
-  // Keep max 5 refresh tokens (oldest removed first)
-  if (user.refreshTokens.length > 5) {
-    user.refreshTokens = user.refreshTokens.slice(-5);
+  const digest = hashToken(refreshToken);
+  if (user.isNew) {
+    user.refreshTokens = [digest];
+    await user.save();
+  } else if (currentToken) {
+    const previousDigest = hashToken(currentToken);
+    const update = { $set: { "refreshTokens.$": digest } };
+    if (requestDigest) {
+      const receipt = {
+        requestDigest, previousDigest, nextDigest: digest, ...issuance,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      };
+      update.$push = { refreshReceipts: { $each: [receipt], $slice: -20 } };
+    }
+    const result = await User.updateOne(
+      { _id: user._id, refreshTokens: previousDigest }, update
+    );
+    if (result.modifiedCount !== 1) {
+      if (!requestDigest) return null;
+      const receipt = await activeReceipt(user._id, previousDigest, requestDigest);
+      if (!receipt) return null;
+      const replacement = generateRefreshToken(payload, receipt);
+      if (hashToken(replacement) !== receipt.nextDigest) return null;
+      return { accessToken, refreshToken: replacement };
+    }
+  } else {
+    const result = await User.updateOne(
+      { _id: user._id },
+      { $push: { refreshTokens: { $each: [digest], $slice: -5 } } }
+    );
+    if (result.matchedCount !== 1) throw new Error("Account unavailable.");
   }
-
-  await user.save();
 
   return { accessToken, refreshToken };
 };
@@ -44,17 +86,16 @@ const generateTokenPair = async (user) => {
 
 const sendOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { phone } = req.body;
 
-    if (!phone) {
+    if (typeof phone !== "string" || !phone.trim()) {
       return res
         .status(400)
         .json({ success: false, error: "Phone number is required." });
     }
 
-    const code = generateOTP();
-    storeOTP(phone, code);
-    await sendOTP(phone, code);
+    await requestOTP("signup-phone", phone);
 
     res.json({
       success: true,
@@ -67,9 +108,10 @@ const sendOtpHandler = async (req, res, next) => {
 
 const sendEmailOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { email } = req.body;
 
-    if (!email) {
+    if (typeof email !== "string" || !email.trim()) {
       return res
         .status(400)
         .json({ success: false, error: "Email is required." });
@@ -83,9 +125,7 @@ const sendEmailOtpHandler = async (req, res, next) => {
       });
     }
 
-    const code = generateOTP();
-    storeOTP(email, code);
-    await sendEmailOTP(email, code);
+    await requestOTP("signup-email", email);
 
     res.json({
       success: true,
@@ -98,20 +138,21 @@ const sendEmailOtpHandler = async (req, res, next) => {
 
 const verifyPhoneOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { phone, otp } = req.body;
 
-    if (!phone || !otp) {
+    if (typeof phone !== "string" || !phone.trim() || typeof otp !== "string" || !otp) {
       return res
         .status(400)
         .json({ success: false, error: "Phone and OTP are required." });
     }
 
-    const isValid = verifyOTP(phone, otp);
+    const isValid = await consumeOTP("signup-phone", phone, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
 
-    const token = generateVerificationToken({ phone });
+    const token = generateVerificationToken({ phone, purpose: "signup-phone" });
     res.json({
       success: true,
       message: "Phone verified.",
@@ -124,20 +165,21 @@ const verifyPhoneOtpHandler = async (req, res, next) => {
 
 const verifyEmailOtpHandler = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const { email, otp } = req.body;
 
-    if (!email || !otp) {
+    if (typeof email !== "string" || !email.trim() || typeof otp !== "string" || !otp) {
       return res
         .status(400)
         .json({ success: false, error: "Email and OTP are required." });
     }
 
-    const isValid = verifyOTP(email, otp);
+    const isValid = await consumeOTP("signup-email", email, otp);
     if (!isValid) {
       return res.status(400).json({ success: false, error: "Invalid OTP." });
     }
 
-    const token = generateVerificationToken({ email });
+    const token = generateVerificationToken({ email, purpose: "signup-email" });
     res.json({
       success: true,
       message: "Email verified.",
@@ -152,6 +194,7 @@ const verifyEmailOtpHandler = async (req, res, next) => {
 
 const signup = async (req, res, next) => {
   try {
+    if (otpUnavailable(res)) return;
     const {
       username,
       email,
@@ -200,13 +243,13 @@ const signup = async (req, res, next) => {
         .json({ success: false, error: "Invalid or expired verification tokens." });
     }
 
-    if (decodedPhone.phone !== phone) {
+    if (!matchesProof(decodedPhone, "phone", phone)) {
       return res
         .status(400)
         .json({ success: false, error: "Phone number mismatch with verification token." });
     }
 
-    if (decodedEmail.email !== email) {
+    if (!matchesProof(decodedEmail, "email", email)) {
       return res
         .status(400)
         .json({ success: false, error: "Email mismatch with verification token." });
@@ -227,10 +270,7 @@ const signup = async (req, res, next) => {
 
     // Construct location if coordinates provided
     const fullAddress = buildFullAddress({houseNumber, building, landmark, city, state, pincode, country})
-    console.log("Full address: ", fullAddress);
     const location = await geocodeAddress(fullAddress)
-    console.log("Full address: ", fullAddress);
-    console.log("Location controller: ", location);
     if (!location) {
       return res.status(400).json({
         success: false,
@@ -262,7 +302,7 @@ const signup = async (req, res, next) => {
       success: true,
       message: "Account created successfully.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -304,7 +344,7 @@ const login = async (req, res, next) => {
       success: true,
       message: "Login successful.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -315,42 +355,46 @@ const login = async (req, res, next) => {
 
 const googleAuth = async (req, res, next) => {
   try {
-    const { idToken } = req.body;
+    const idToken = req.body?.idToken;
 
-    if (!idToken) {
+    if (typeof idToken !== "string" || !idToken.trim()) {
       return res.status(400).json({
         success: false,
         error: "Google ID token is required.",
       });
     }
 
-    const googleUser = await verifyGoogleToken(idToken);
+    if (!env.GOOGLE_CLIENT_ID?.trim()) {
+      return res.status(503).json({ success: false, error: "Google sign-in unavailable." });
+    }
 
-    // Find existing user by googleId or email
-    let user = await User.findOne({
-      $or: [{ googleId: googleUser.googleId }, { email: googleUser.email }],
-    });
+    let googleUser;
+    try {
+      googleUser = await verifyGoogleToken(idToken);
+    } catch {
+      return res.status(401).json({ success: false, error: "Invalid Google identity." });
+    }
 
-    if (user) {
-      // Link Google ID if not already linked
-      if (!user.googleId) {
-        user.googleId = googleUser.googleId;
-        if (!user.profilePicture && googleUser.picture) {
-          user.profilePicture = googleUser.picture;
-        }
-        await user.save();
+    // Only the Google subject identifies a linked account. Email alone
+    // cannot authorize linking an existing password or Google account.
+    let user = await User.findOne({ googleId: googleUser.googleId });
+    if (!user) {
+      if (await User.exists({ email: googleUser.email })) {
+        return res.status(409).json({
+          success: false,
+          error: "Please use your existing sign-in method.",
+        });
       }
-    } else {
-      // Create new user
+      // Leave room for a separator and 12 random hex characters in the 30-character field.
+      const stem = googleUser.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_/, "").slice(0, 17).replace(/_$/, "") || "member";
       user = new User({
-        username: googleUser.name.replace(/\s+/g, "_").toLowerCase() +
-          "_" +
-          Math.floor(Math.random() * 1000),
+        username: stem + "_" + randomBytes(6).toString("hex"),
         email: googleUser.email,
+        emailVerified: true,
         googleId: googleUser.googleId,
         profilePicture: googleUser.picture,
       });
-      await user.save();
     }
 
     const tokens = await generateTokenPair(user);
@@ -359,7 +403,7 @@ const googleAuth = async (req, res, next) => {
       success: true,
       message: "Google authentication successful.",
       user: user.toJSON(),
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -370,10 +414,14 @@ const googleAuth = async (req, res, next) => {
 
 const refreshTokenHandler = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
+    const requestDigest = nativeRequestDigest(req);
+    if (requestDigest === false) {
+      return res.status(400).json({ success: false, error: "Invalid refresh request ID." });
+    }
+    const refreshToken = refreshCredential(req);
 
     if (!refreshToken) {
-      return res.status(400).json({
+      return res.status(req.webSession ? 401 : 400).json({
         success: false,
         error: "Refresh token is required.",
       });
@@ -398,35 +446,17 @@ const refreshTokenHandler = async (req, res, next) => {
       });
     }
 
-    // Find and validate the stored refresh token
-    let tokenIndex = -1;
-    for (let i = 0; i < user.refreshTokens.length; i++) {
-      const isMatch = await compareToken(refreshToken, user.refreshTokens[i]);
-      if (isMatch) {
-        tokenIndex = i;
-        break;
-      }
-    }
-
-    if (tokenIndex === -1) {
-      // Token reuse detected — possible theft. Clear all tokens.
-      user.refreshTokens = [];
-      await user.save();
+    const tokens = await generateTokenPair(user, refreshToken, requestDigest);
+    if (!tokens) {
       return res.status(401).json({
         success: false,
-        error: "Refresh token reuse detected. All sessions revoked.",
+        error: "Invalid or expired refresh token.",
       });
     }
 
-    // Remove the used refresh token (rotation)
-    user.refreshTokens.splice(tokenIndex, 1);
-
-    // Generate new token pair
-    const tokens = await generateTokenPair(user);
-
     res.json({
       success: true,
-      ...tokens,
+      ...sessionResponse(req, res, tokens),
     });
   } catch (error) {
     next(error);
@@ -437,13 +467,17 @@ const refreshTokenHandler = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
+    const requestDigest = nativeRequestDigest(req);
+    if (requestDigest === false) {
+      return res.status(400).json({ success: false, error: "Invalid refresh request ID." });
+    }
+    const refreshToken = refreshCredential(req);
+    if (req.webSession) clearSession(res);
 
     if (!refreshToken) {
       return res.json({ success: true, message: "Logged out." });
     }
 
-    // Decode without verifying (token might be expired)
     let decoded;
     try {
       decoded = verifyRefreshToken(refreshToken);
@@ -452,18 +486,19 @@ const logout = async (req, res, next) => {
       return res.json({ success: true, message: "Logged out." });
     }
 
-    const user = await User.findById(decoded.userId);
-    if (user) {
-      // Find and remove the refresh token
-      const updatedTokens = [];
-      for (const hashedToken of user.refreshTokens) {
-        const isMatch = await compareToken(refreshToken, hashedToken);
-        if (!isMatch) {
-          updatedTokens.push(hashedToken);
-        }
+    const previousDigest = hashToken(refreshToken);
+    const result = await User.updateOne(
+      { _id: decoded.userId, refreshTokens: previousDigest },
+      { $pull: { refreshTokens: previousDigest } }
+    );
+    if (requestDigest && result.matchedCount === 0) {
+      const receipt = await activeReceipt(decoded.userId, previousDigest, requestDigest);
+      if (receipt) {
+        await User.updateOne(
+          { _id: decoded.userId, refreshTokens: receipt.nextDigest },
+          { $pull: { refreshTokens: receipt.nextDigest } }
+        );
       }
-      user.refreshTokens = updatedTokens;
-      await user.save();
     }
 
     res.json({ success: true, message: "Logged out successfully." });

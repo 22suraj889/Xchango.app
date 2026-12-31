@@ -1,4 +1,6 @@
+const { Types } = require("mongoose");
 const { Chat, Message } = require("./chat.model");
+const { operationId, saveOperation } = require("../../utils/operation");
 
 // ─── Get User's Chats ──────────────────────────────────────
 
@@ -12,21 +14,24 @@ const getChats = async (req, res, next) => {
       .sort({ "lastMessage.timestamp": -1 })
       .lean();
 
-    // Add unread count for each chat
-    const chatsWithUnread = await Promise.all(
-      chats.map(async (chat) => {
-        const unreadCount = await Message.countDocuments({
-          chat: chat._id,
-          sender: { $ne: req.user.userId },
+    if (!chats.length) return res.json({ success: true, chats });
+
+    // Count only this user's chats in one query. Aggregation does not cast JWT strings.
+    const counts = await Message.aggregate([
+      {
+        $match: {
+          chat: { $in: chats.map(chat => chat._id) },
+          sender: { $ne: new Types.ObjectId(req.user.userId) },
           seen: false,
-        });
-        return { ...chat, unreadCount };
-      })
-    );
+        },
+      },
+      { $group: { _id: "$chat", count: { $sum: 1 } } },
+    ]);
+    const unread = new Map(counts.map(row => [String(row._id), row.count]));
 
     res.json({
       success: true,
-      chats: chatsWithUnread,
+      chats: chats.map(chat => ({ ...chat, unreadCount: unread.get(String(chat._id)) ?? 0 })),
     });
   } catch (error) {
     next(error);
@@ -57,14 +62,18 @@ const getMessages = async (req, res, next) => {
 
     const [messages, total] = await Promise.all([
       Message.find({ chat: chatId })
+        .select("+operationId")
         .populate("sender", "username profilePicture")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
       Message.countDocuments({ chat: chatId }),
     ]);
 
+    for (const message of messages) {
+      if (String(message.sender?._id) !== String(req.user.userId)) delete message.operationId;
+    }
     res.json({
       success: true,
       messages,
@@ -109,13 +118,19 @@ const sendMessage = async (req, res, next) => {
     }
 
     // Create message
-    const message = new Message({
+    const candidate = new Message({
       chat: chatId,
       sender: req.user.userId,
       text: text.trim(),
+      operationId: operationId(req.body.operationId),
     });
 
-    await message.save();
+    const { saved: message, created } = await saveOperation(candidate, "sender",
+      existing => existing.chat.equals(candidate.chat) && existing.text === candidate.text);
+    if (!created) {
+      await message.populate("sender", "username profilePicture");
+      return res.status(201).json({ success: true, message });
+    }
 
     // Update chat's lastMessage
     chat.lastMessage = {
@@ -132,13 +147,13 @@ const sendMessage = async (req, res, next) => {
     if (io) {
       io.to(`chat:${chatId}`).emit("new-message", {
         chatId,
-        message,
+        message: message.toObject({ useProjection: true }),
       });
     }
 
     res.status(201).json({
       success: true,
-      message: message,
+      message: message.toObject({ useProjection: true }),
     });
   } catch (error) {
     next(error);
@@ -164,19 +179,33 @@ const markSeen = async (req, res, next) => {
       });
     }
 
-    // Mark all messages from other users as seen
-    await Message.updateMany(
-      {
-        chat: chatId,
-        sender: { $ne: req.user.userId },
-        seen: false,
-      },
-      { seen: true }
-    );
+    // Older clients send an empty request. New clients acknowledge only
+    // messages they received, so a racing delivery stays unread.
+    const filter = {
+      chat: chatId,
+      sender: { $ne: req.user.userId },
+      seen: false,
+    };
+    const { messageIds } = req.body || {};
+    if (messageIds !== undefined) {
+      if (
+        !Array.isArray(messageIds) ||
+        messageIds.length === 0 ||
+        messageIds.length > 100 ||
+        !messageIds.every(id => typeof id === "string" && /^[a-f\d]{24}$/i.test(id))
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: "Provide between 1 and 100 valid message IDs.",
+        });
+      }
+      filter._id = { $in: messageIds };
+    }
+    const result = await Message.updateMany(filter, { seen: true });
 
     // Emit seen event via Socket.IO
     const io = req.app.get("io");
-    if (io) {
+    if (io && result.modifiedCount) {
       io.to(`chat:${chatId}`).emit("messages-seen", {
         chatId,
         seenBy: req.user.userId,

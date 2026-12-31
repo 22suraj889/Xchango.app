@@ -81,7 +81,8 @@ npm start      # Production
 - `POST /api/auth/google` - Authenticate with Google
 - `POST /api/auth/refresh` - Refresh access token
 - `POST /api/auth/logout` - Logout and invalidate token
-- `POST /api/auth/send-otp` - Send OTP to phone
+- `POST /api/auth/send-phone-otp` and `POST /api/auth/verify-phone-otp` - Verify a mobile number
+- `POST /api/auth/send-email-otp` and `POST /api/auth/verify-email-otp` - Verify an email address
 
 ### Users
 - `GET /api/users/me` - Get current user profile
@@ -125,9 +126,13 @@ npm start      # Production
 
 The API uses JWT tokens for authentication:
 
-1. **Access Token**: Short-lived (15 minutes), sent in `Authorization: Bearer <token>` header
+1. **Access Token**: Short-lived (15 minutes), sent in a web cookie or native `Authorization: Bearer <token>` header
 2. **Refresh Token**: Long-lived (30 days), used to get new access tokens
 3. **Refresh Token Rotation**: Each refresh invalidates the previous token for security
+
+### Website
+
+Follow [browser session setup](SETUP.md#browser-sessions) for cookie, origin and request requirements.
 
 ### Mobile App Integration
 
@@ -140,9 +145,10 @@ The API uses JWT tokens for authentication:
 
 Real-time chat is available via WebSocket:
 
-**Connection**: Connect to the server with authentication token
+Web connects with credentials and an access cookie. Native clients pass the token explicitly.
 ```javascript
 socket = io(serverUrl, {
+  extraHeaders: { "X-Xchango-Client": "native" },
   auth: { token: accessToken }
 });
 ```
@@ -170,10 +176,7 @@ Notifications are automatically created for:
 
 ## 🧪 Testing
 
-Currently, OTP service is mocked. In production, integrate with:
-- Twilio (SMS)
-- AWS SNS (SMS)
-- SendGrid/AWS SES (Email OTP)
+Development uses terminal codes. See [production OTP delivery](SETUP.md#production-otp-delivery) for Resend email, MSG91 SMS, and isolated signup tests.
 
 ## 📝 Notes
 

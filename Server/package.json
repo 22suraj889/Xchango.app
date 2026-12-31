@@ -16,15 +16,18 @@
   "main": "server.js",
   "scripts": {
     "start": "nodemon server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js tests/*.test.js ../Client/tests/*.test.cjs",
+    "test:browser": "node tests/listings-exchanges-browser.cjs && node tests/chat-browser.cjs && node tests/notifications-browser.cjs",
+    "test:android": "node tests/android-regression.cjs"
   },
   "dependencies": {
     "axios": "^1.13.5",
     "bcryptjs": "^3.0.3",
+    "cookie": "^0.7.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
-    "google-auth-library": "^9.0.0",
+    "google-auth-library": "^10.9.1",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.0.2",
     "socket.io": "^4.7.0"

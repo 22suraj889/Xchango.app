@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -7,13 +7,18 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT } from "../../utils/network";
 import { useContext } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import { colors } from "../../theme";
 
 export default function ChatListScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
+  const latestRequest = useRef(0);
   const [chats, setChats] = useState([]);
+  const [failure, setFailure] = useState(null);
   const [loading, setLoading] = useState(true);
   const { user } = useContext(AuthContext);
 
@@ -25,13 +30,16 @@ export default function ChatListScreen({ navigation }) {
   }, [navigation]);
 
   const fetchChats = async () => {
+    const request = ++latestRequest.current;
+    setFailure(null);
+    setLoading(true);
     try {
-      const { data } = await client.get("/chats");
-      setChats(data.chats);
+      const { data } = await client.get("/chats", { timeout: READ_TIMEOUT });
+      if (request === latestRequest.current) setChats(data.chats);
     } catch (error) {
-      console.log("Error fetching chats:", error);
+      if (request === latestRequest.current) setFailure(readError(error, "Couldn’t load chats."));
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -43,6 +51,7 @@ export default function ChatListScreen({ navigation }) {
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.card}
         onPress={() =>
           navigation.navigate("Chat", {
@@ -90,14 +99,22 @@ export default function ChatListScreen({ navigation }) {
           Stay in touch with your exchange partners.
         </Text>
       </View>
-      {loading ? (
+      {failure && (
+        <View style={styles.retry}>
+          <Text accessibilityRole="alert" style={{ color: colors.text }}>{failure}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={fetchChats} style={styles.retryButton}>
+            <Text style={{ color: colors.primaryDark, fontWeight: "700" }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {loading && !chats.length ? (
         <ActivityIndicator style={{ marginTop: 20 }} color={colors.primary} />
       ) : (
         <FlatList
           data={chats}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          ListEmptyComponent={
+          ListEmptyComponent={failure ? null :
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyIcon}>✉</Text>
               <Text style={styles.emptyTitle}>No chats yet</Text>
@@ -106,7 +123,9 @@ export default function ChatListScreen({ navigation }) {
               </Text>
             </View>
           }
-          contentContainerStyle={chats.length === 0 ? styles.emptyList : styles.list}
+          contentContainerStyle={[chats.length === 0 ? styles.emptyList : styles.list, { paddingBottom: bottom + 20 }]}
+          refreshing={loading}
+          onRefresh={fetchChats}
         />
       )}
     </View>
@@ -114,6 +133,8 @@ export default function ChatListScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  retry: { paddingHorizontal: 12, paddingTop: 8, alignItems: "center", justifyContent: "center" },
+  retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -172,6 +193,8 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   name: {
+    flexShrink: 1,
+    color: colors.text,
     fontSize: 16,
     fontWeight: "bold",
   },
@@ -190,10 +213,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   badge: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.primaryDark,
     borderRadius: 10,
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     justifyContent: "center",
     alignItems: "center",
     marginLeft: 10,
@@ -210,7 +233,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   list: {
-    paddingBottom: 20,
     width: "100%",
     maxWidth: 800,
     alignSelf: "center",

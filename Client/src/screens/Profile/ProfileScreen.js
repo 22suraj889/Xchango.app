@@ -229,15 +229,16 @@ export default function ProfileScreen() {
 
   // ─── Render ───────────────────────────────────────────────
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       {/* Header */}
       <View style={styles.header}>
-        <Image
-          source={{
-            uri: user?.profilePicture || "https://via.placeholder.com/150",
-          }}
-          style={styles.avatar}
-        />
+        {user?.profilePicture ? (
+          <Image source={{ uri: user.profilePicture }} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, styles.initialCircle]} importantForAccessibility="no-hide-descendants">
+            <Text style={styles.initial}>{Array.from(user?.username || "X")[0].toUpperCase()}</Text>
+          </View>
+        )}
         <Text style={styles.headerName}>{user?.username}</Text>
         <Text style={styles.headerSubtitle}>Your Xchango profile</Text>
       </View>
@@ -251,10 +252,12 @@ export default function ProfileScreen() {
               style={styles.input}
               value={newUsername}
               onChangeText={setNewUsername}
+              accessibilityLabel="Enter new username"
               placeholder="Enter new username"
             />
             <View style={styles.buttonRow}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.primaryBtn}
                 onPress={handleUpdateUsername}
                 disabled={usernameLoading}
@@ -266,6 +269,7 @@ export default function ProfileScreen() {
                 )}
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.secondaryBtn}
                 onPress={() => {
                   setEditingUsername(false);
@@ -279,7 +283,12 @@ export default function ProfileScreen() {
         ) : (
           <View style={styles.displayRow}>
             <Text style={styles.value}>{user?.username}</Text>
-            <TouchableOpacity onPress={() => setEditingUsername(true)}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Edit username"
+              style={styles.editTarget}
+              onPress={() => setEditingUsername(true)}
+            >
               <Text style={styles.editLink}>Edit</Text>
             </TouchableOpacity>
           </View>
@@ -295,6 +304,7 @@ export default function ProfileScreen() {
               style={styles.input}
               value={newEmail}
               onChangeText={setNewEmail}
+              accessibilityLabel="Enter new email"
               placeholder="Enter new email"
               keyboardType="email-address"
               autoCapitalize="none"
@@ -303,6 +313,7 @@ export default function ProfileScreen() {
             {!emailOtpSent ? (
               <View style={styles.buttonRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.primaryBtn}
                   onPress={handleSendEmailOtp}
                   disabled={emailLoading}
@@ -314,6 +325,7 @@ export default function ProfileScreen() {
                   )}
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.secondaryBtn}
                   onPress={cancelEmailEdit}
                 >
@@ -326,12 +338,14 @@ export default function ProfileScreen() {
                   style={[styles.input, { marginTop: 10 }]}
                   value={emailOtp}
                   onChangeText={setEmailOtp}
+                  accessibilityLabel="Email OTP"
                   placeholder="Enter OTP"
                   keyboardType="number-pad"
                   maxLength={6}
                 />
                 <View style={styles.buttonRow}>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.primaryBtn}
                     onPress={handleVerifyEmailOtp}
                     disabled={emailLoading}
@@ -343,6 +357,7 @@ export default function ProfileScreen() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.secondaryBtn}
                     onPress={cancelEmailEdit}
                   >
@@ -355,7 +370,12 @@ export default function ProfileScreen() {
         ) : (
           <View style={styles.displayRow}>
             <Text style={styles.value}>{user?.email}</Text>
-            <TouchableOpacity onPress={() => setEditingEmail(true)}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Edit email"
+              style={styles.editTarget}
+              onPress={() => setEditingEmail(true)}
+            >
               <Text style={styles.editLink}>Edit</Text>
             </TouchableOpacity>
           </View>
@@ -371,6 +391,7 @@ export default function ProfileScreen() {
               style={styles.input}
               value={newPhone}
               onChangeText={setNewPhone}
+              accessibilityLabel="Enter new phone number"
               placeholder="Enter new phone number"
               keyboardType="phone-pad"
               editable={!phoneOtpSent}
@@ -378,6 +399,7 @@ export default function ProfileScreen() {
             {!phoneOtpSent ? (
               <View style={styles.buttonRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.primaryBtn}
                   onPress={handleSendPhoneOtp}
                   disabled={phoneLoading}
@@ -389,6 +411,7 @@ export default function ProfileScreen() {
                   )}
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.secondaryBtn}
                   onPress={cancelPhoneEdit}
                 >
@@ -401,12 +424,14 @@ export default function ProfileScreen() {
                   style={[styles.input, { marginTop: 10 }]}
                   value={phoneOtp}
                   onChangeText={setPhoneOtp}
+                  accessibilityLabel="Phone OTP"
                   placeholder="Enter OTP"
                   keyboardType="number-pad"
                   maxLength={6}
                 />
                 <View style={styles.buttonRow}>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.primaryBtn}
                     onPress={handleVerifyPhoneOtp}
                     disabled={phoneLoading}
@@ -418,6 +443,7 @@ export default function ProfileScreen() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.secondaryBtn}
                     onPress={cancelPhoneEdit}
                   >
@@ -430,7 +456,12 @@ export default function ProfileScreen() {
         ) : (
           <View style={styles.displayRow}>
             <Text style={styles.value}>{user?.phone || "Not set"}</Text>
-            <TouchableOpacity onPress={() => setEditingPhone(true)}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Edit phone"
+              style={styles.editTarget}
+              onPress={() => setEditingPhone(true)}
+            >
               <Text style={styles.editLink}>Edit</Text>
             </TouchableOpacity>
           </View>
@@ -460,6 +491,7 @@ export default function ProfileScreen() {
                   style={styles.input}
                   value={addressFields[field.key]}
                   onChangeText={(val) => updateAddressField(field.key, val)}
+                  accessibilityLabel={field.label}
                   placeholder={field.label}
                   keyboardType={field.keyboard || "default"}
                 />
@@ -467,6 +499,7 @@ export default function ProfileScreen() {
             ))}
             <View style={styles.buttonRow}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.primaryBtn}
                 onPress={handleUpdateAddress}
                 disabled={addressLoading}
@@ -478,6 +511,7 @@ export default function ProfileScreen() {
                 )}
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.secondaryBtn}
                 onPress={cancelAddressEdit}
               >
@@ -504,8 +538,9 @@ export default function ProfileScreen() {
               <Text style={styles.hint}>No address set</Text>
             )}
             <TouchableOpacity
+              accessibilityRole="button"
               onPress={() => setEditingAddress(true)}
-              style={{ marginTop: 5 }}
+              style={[styles.editTarget, { alignSelf: "flex-start" }]}
             >
               <Text style={styles.editLink}>Edit Address</Text>
             </TouchableOpacity>
@@ -514,7 +549,7 @@ export default function ProfileScreen() {
       </View>
 
       {/* ── Logout ─────────────────────────────────────────── */}
-      <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
+      <TouchableOpacity accessibilityRole="button" style={styles.logoutBtn} onPress={logout}>
         <Text style={styles.logoutText}>Logout</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -534,6 +569,7 @@ const styles = StyleSheet.create({
   header: {
     alignItems: "center",
     marginBottom: 18,
+    paddingHorizontal: 12,
     paddingVertical: 24,
     borderRadius: 22,
     backgroundColor: colors.primary,
@@ -546,7 +582,18 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: "rgba(255,255,255,0.8)",
   },
+  initialCircle: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+  },
+  initial: {
+    color: colors.primaryDark,
+    fontSize: 32,
+    fontWeight: "700",
+  },
   headerName: {
+    textAlign: "center",
     fontSize: 22,
     fontWeight: "bold",
     color: colors.surface,
@@ -576,12 +623,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 8,
+    gap: 8,
   },
   value: {
     fontSize: 17,
     color: colors.text,
     flex: 1,
+  },
+  editTarget: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: "center",
+    alignItems: "center",
   },
   editLink: {
     color: colors.primary,
@@ -589,6 +642,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 13,
@@ -597,17 +651,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   buttonRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     marginTop: 10,
     gap: 10,
   },
   primaryBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     paddingVertical: 12,
     paddingHorizontal: 18,
     borderRadius: 12,
   },
   secondaryBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.muted,
     paddingVertical: 12,
     paddingHorizontal: 18,

@@ -58,7 +58,7 @@ Xchango/
 
 ## Prerequisites
 
-- Node.js 18 or newer
+- Node.js 22 or newer (required by the client build tools, tested on Node.js 24)
 - npm
 - MongoDB running locally or a MongoDB Atlas connection string
 - Expo Go or an Android/iOS emulator for mobile testing
@@ -92,6 +92,8 @@ DISTANCE_MATRIX_GEOCODING_URL=
 
 Start MongoDB locally, or replace `MONGODB_URI` with a MongoDB Atlas URI.
 
+For Google sign-in, set `EXPO_PUBLIC_GOOGLE_CLIENT_ID` in `Client/.env.local` to the same public Web client ID as `GOOGLE_CLIENT_ID` on the server. See [Google sign-in setup](Server/SETUP.md#google-sign-in) for the local origin and tests.
+
 ### 3. Install and start the backend
 
 ```bash
@@ -102,7 +104,7 @@ npm start
 
 The API will be available at `http://localhost:5000/api`, and the health check at `http://localhost:5000/health`.
 
-> OTP delivery is currently mocked in development. Codes are logged in the server terminal. Before production, replace the implementation in `Server/utils/otp.util.js` with an SMS/email provider.
+> In development, use the six-digit codes printed in the server terminal. No messages are sent. Production signup requires [Resend and MSG91 configuration](Server/SETUP.md#production-otp-delivery).
 
 ### 4. Install and start the client
 
@@ -110,9 +112,11 @@ Open a second terminal:
 
 ```bash
 cd Client
-npm install
+npm ci
 npm start
 ```
+
+Use the committed lockfile to keep the Expo SDK 54 dependencies aligned. After an SDK upgrade, review the npm overrides in `Client/package.json` and rerun `npm audit`, `npx expo install --check` and `npx expo export --platform all`.
 
 Choose Android, iOS, or web from the Expo menu. You can also run a platform directly:
 
@@ -124,13 +128,35 @@ npm run web
 
 ## Device API Configuration
 
-The client API URL is configured in `Client/src/api/client.js`.
+Start the API in `Server` with `npm start`. Run the commands below in `Client` with any previous Expo process stopped. The device launcher sets the API address for that Expo session only, overriding `EXPO_PUBLIC_API_URL` without editing your environment files. Socket.IO uses the same host and port without the final `/api`.
 
-- Web: `http://localhost:5000/api`
-- Android emulator: `http://10.0.2.2:5000/api`
-- Physical phone: replace `10.0.2.2` with the server computer's LAN IP, for example `http://192.168.1.20:5000/api`
+### Phone on trusted Wi-Fi
 
-The device and development server must be able to reach one another. Restart Expo after changing the API URL.
+Connect the computer and phone to the same trusted network. Use test accounts only because local development uses HTTP. Run `npm run start:device` and scan the Expo QR code. If multiple adapters are listed, choose the computer's Wi-Fi IPv4 address. For example, if it is 192.168.1.20, run
+
+```bash
+npm run start:device -- --host-ip 192.168.1.20
+```
+
+Open `http://192.168.1.20:5000/health` on the phone using your actual address. If unreachable, check the network for client isolation or use USB on Android. Keep firewall protection enabled. For a different API port, append `--api-port 5014` and use the same port in the health check.
+
+### Android over USB
+
+Connect one authorized Android device with USB debugging enabled. With Expo Go installed and Android platform tools on your PATH, run
+
+```bash
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:5000 tcp:5000
+npm run start:device -- --usb
+```
+
+Open `exp://127.0.0.1:8081` in Expo Go. Repeat the reverse commands after reconnecting the cable. If you changed the API port, replace both occurrences of 5000 with that port and pass it to the launcher. Remove the mappings when finished with `adb reverse --remove tcp:5000` and `adb reverse --remove tcp:8081`.
+
+### Verify and switch back
+
+Sign in with a test account, open a chat and exchange messages with a second account. Reconnect and confirm any missed messages arrive once. Sign out before switching servers. Restart Expo normally with `npm start` for the Android emulator (`http://10.0.2.2:5000/api`) or `npm run web` for the browser (`http://localhost:5000/api`).
+
+For a hosted backend or a release build, set `EXPO_PUBLIC_API_URL` to the full HTTPS endpoint, such as `https://api.example.com/api`, before starting Expo normally or building. This value is public. Keep secrets out of it. The API host must also route `/socket.io/` and support WebSocket upgrades.
 
 ## API Overview
 
@@ -144,16 +170,17 @@ The device and development server must be able to reach one another. Restart Exp
 | Notifications | `/api/notifications` | Protected |
 | Help | `/api/help` | Public |
 
-Authenticated HTTP requests use:
+Browser requests use [HttpOnly session cookies](Server/SETUP.md#browser-sessions). Native HTTP requests use:
 
 ```http
 Authorization: Bearer <access-token>
 ```
 
-Socket.IO connections require the access token:
+Native Socket.IO connections require the access token:
 
 ```javascript
 {
+  extraHeaders: { "X-Xchango-Client": "native" },
   auth: {
     token: accessToken
   }
@@ -162,11 +189,11 @@ Socket.IO connections require the access token:
 
 ## Development Notes
 
-- Access and refresh tokens are stored through the platform storage utility.
+- Web tabs share session cookies. Native clients store tokens in Expo SecureStore.
 - The backend expires OTP codes after five minutes.
 - `npm start` runs the backend with Nodemon; stop and restart it after environment or server changes.
 - Keep JWT secrets and OAuth credentials private and out of source control.
-- The current CORS policy allows all origins and should be restricted in production.
+- Set ALLOWED_ORIGINS to the exact HTTPS web origins allowed in production.
 
 ## Contributing
 

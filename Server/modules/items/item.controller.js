@@ -1,4 +1,6 @@
 const Item = require("./item.model");
+const { createHash } = require("node:crypto");
+const { operationId, saveOperation } = require("../../utils/operation");
 const {
   geoWithinQuery,
   geoNearQuery,
@@ -7,6 +9,23 @@ const {
 } = require("../../utils/geo.util");
 
 // ─── Get Items (paginated, with optional distance filter) ──
+
+// Public responses opt in to fields. Owners edit from /items/mine.
+function publicListing(item, lat, lng) {
+  const { _id, name, description, worth, images, city, state, status, isForExchange,
+    createdAt, updatedAt, owner } = item;
+  const listing = { _id, name, description, worth, images, city, state, status,
+    isForExchange, createdAt, updatedAt, address: [city, state].filter(Boolean).join(", "),
+    owner: owner && { _id: owner._id, username: owner.username, profilePicture: owner.profilePicture } };
+  const point = item.location?.coordinates;
+  if (lat != null && lng != null && point?.length === 2) {
+    const rad = Math.PI / 180;
+    const a = Math.sin((point[1] - lat) * rad / 2) ** 2 +
+      Math.cos(lat * rad) * Math.cos(point[1] * rad) * Math.sin((point[0] - lng) * rad / 2) ** 2;
+    listing.distanceKm = Math.round(12742 * Math.asin(Math.min(1, Math.sqrt(a))));
+  }
+  return listing;
+}
 
 const getItems = async (req, res, next) => {
   try {
@@ -78,7 +97,7 @@ const getItems = async (req, res, next) => {
 
     res.json({
       success: true,
-      items,
+      items: items.map(item => publicListing(item, lat, lng)),
       pagination: {
         page,
         limit,
@@ -107,6 +126,7 @@ const getMyItems = async (req, res, next) => {
 
     const [items, total] = await Promise.all([
       Item.find(filter)
+        .select("+operationId")
         .populate("owner", "username profilePicture")
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -136,10 +156,10 @@ const getMyItems = async (req, res, next) => {
 const getItemById = async (req, res, next) => {
   try {
     const item = await Item.findById(req.params.id)
-      .populate("owner", "username email profilePicture")
+      .populate("owner", "username profilePicture")
       .lean();
 
-    if (!item) {
+    if (!item || item.isForExchange === false || item.status === "EXCHANGED") {
       return res.status(404).json({
         success: false,
         error: "Item not found.",
@@ -148,7 +168,7 @@ const getItemById = async (req, res, next) => {
 
     res.json({
       success: true,
-      item,
+      item: publicListing(item),
     });
   } catch (error) {
     next(error);
@@ -159,6 +179,7 @@ const getItemById = async (req, res, next) => {
 
 const createItem = async (req, res, next) => {
   try {
+    const id = operationId(req.body.operationId);
     const {
       name,
       description,
@@ -228,11 +249,11 @@ const createItem = async (req, res, next) => {
         locationData = { type: "Point", coordinates: geocoded.coordinates };
       }
     } catch (geoError) {
-      console.warn("Geocoding failed, using default coordinates:", geoError.message);
+      console.warn("Geocoding failed, using default coordinates.");
     }
 
     // ── Create item ─────────────────────────────────────────
-    const item = new Item({
+    const fields = {
       name: name.trim(),
       description: description || "",
       worth: worth || 0,
@@ -244,21 +265,29 @@ const createItem = async (req, res, next) => {
       city: city.trim(),
       state: state.trim(),
       pincode: pincode.trim(),
-      address: fullAddress,
-      location: locationData,
-      owner: req.user.userId,
       isForExchange: isForExchange !== false,
+    };
+    // Compare the original submission even if the listing was subsequently
+    // edited or geocoding returned a different location on the second request.
+    const operationHash = id && createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+    const candidate = new Item({
+      ...fields, address: fullAddress, location: locationData, owner: req.user.userId,
+      operationId: id, operationHash,
     });
-
-    await item.save();
+    const { saved: item } = await saveOperation(candidate, "owner",
+      existing => existing.operationHash === operationHash);
 
     // Populate owner info before returning
     await item.populate("owner", "username profilePicture");
+    // Replays explicitly selected the normally private fingerprint.
+    const result = item.toObject();
+    delete result.operationHash;
+    delete result.operationId;
 
     res.status(201).json({
       success: true,
       message: "Item created successfully.",
-      item,
+      item: result,
     });
   } catch (error) {
     next(error);

@@ -18,7 +18,7 @@ const createNotification = async (userId, type, title, body, data = {}) => {
     // This is handled in server.js by passing io as app setting
     return notification;
   } catch (error) {
-    console.error("Failed to create notification:", error.message);
+    console.error("Failed to create notification.");
   }
 };
 

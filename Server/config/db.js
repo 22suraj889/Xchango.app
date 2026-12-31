@@ -18,9 +18,9 @@ const connectDB = async () => {
       console.log("Removed unique phone index.");
     }
 
-    console.log(`MongoDB connected: ${conn.connection.host}`);
+    console.log("MongoDB connected.");
   } catch (error) {
-    console.error(`MongoDB connection error: ${error.message}`);
+    console.error("MongoDB connection failed.");
     process.exit(1);
   }
 };

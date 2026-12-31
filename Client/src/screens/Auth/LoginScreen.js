@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect } from "react";
+import React, { useState, useContext } from "react";
 import {
   View,
   Text,
@@ -7,51 +7,18 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
-  Platform,
 } from "react-native";
-import * as Google from "expo-auth-session/providers/google";
-import * as WebBrowser from "expo-web-browser";
-import { makeRedirectUri } from "expo-auth-session";
+import GoogleSignIn from "./GoogleSignIn";
 import { AuthContext } from "../../context/AuthContext";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
-
-WebBrowser.maybeCompleteAuthSession();
-
-const GOOGLE_CLIENT_ID =
-  "505460267737-bfp8hag9g7k17aurghucp43rt9lt0ltk.apps.googleusercontent.com";
-
-// Build a stable redirect URI per platform
-const redirectUri = makeRedirectUri({
-  scheme: "xchango",
-  // For web: uses the current origin (e.g. http://localhost:8081)
-  // For native: uses xchango:// scheme
-});
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const { login, googleLogin } = useContext(AuthContext);
-
-  // Log the redirect URI so you know what to add in Google Console
-  useEffect(() => {
-    console.log("Google OAuth redirect URI:", redirectUri);
-  }, []);
-
-  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    clientId: GOOGLE_CLIENT_ID,
-    redirectUri,
-  });
-
-  useEffect(() => {
-    if (response?.type === "success") {
-      const { id_token } = response.params;
-      handleGoogleLogin(id_token);
-    } else if (response?.type === "error") {
-      Alert.alert("Error", "Google sign-in failed. Please try again.");
-    }
-  }, [response]);
+  const { login } = useContext(AuthContext);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -68,93 +35,77 @@ export default function LoginScreen({ navigation }) {
     }
   };
 
-  const handleGoogleLogin = async (idToken) => {
-    setGoogleLoading(true);
-    const result = await googleLogin(idToken);
-    setGoogleLoading(false);
-
-    if (!result.success) {
-      Alert.alert("Google Login Failed", result.error);
-    }
-  };
-
   return (
-    <View style={styles.container}>
-      <View style={styles.brandMark}>
+    <AuthForm contentContainerStyle={styles.container}>
+      <View style={styles.brandMark} accessible={false} importantForAccessibility="no-hide-descendants">
         <Text style={styles.brandMarkText}>X</Text>
       </View>
-      <Text style={styles.title}>Xchango</Text>
+      <Text accessibilityRole="header" style={styles.title}>Xchango</Text>
       <Text style={styles.subtitle}>Swap more. Waste less.</Text>
 
       <View style={styles.formCard}>
         <Text style={styles.formTitle}>Welcome back</Text>
         <Text style={styles.formHint}>Sign in to discover your next great find.</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
+        <TextInput
+          style={styles.input}
+          accessibilityLabel="Email"
+          placeholder="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <TextInput
+          style={styles.input}
+          accessibilityLabel="Password"
+          placeholder="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+        />
 
-      <TouchableOpacity
-        style={styles.button}
-        onPress={handleLogin}
-        disabled={loading || googleLoading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>Login</Text>
-        )}
-      </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.button}
+          accessibilityLabel="Login"
+          accessibilityState={{ busy: loading, disabled: loading || googleLoading }}
+          onPress={handleLogin}
+          disabled={loading || googleLoading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.buttonText}>Login</Text>
+          )}
+        </TouchableOpacity>
 
-      <View style={styles.dividerContainer}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>OR</Text>
-        <View style={styles.dividerLine} />
+        <View style={styles.dividerContainer}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>OR</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        <GoogleSignIn disabled={loading} busy={googleLoading} setBusy={setGoogleLoading} />
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.link}
+          disabled={loading || googleLoading}
+          onPress={() => navigation.navigate("Signup")}
+        >
+          <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
+        </TouchableOpacity>
       </View>
-
-      <TouchableOpacity
-        style={styles.googleButton}
-        onPress={() => promptAsync()}
-        disabled={!request || loading || googleLoading}
-      >
-        {googleLoading ? (
-          <ActivityIndicator color="#333" />
-        ) : (
-          <>
-            <Text style={styles.googleIcon}>G</Text>
-            <Text style={styles.googleButtonText}>Continue with Google</Text>
-          </>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.link}
-        onPress={() => navigation.navigate("Signup")}
-      >
-        <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
-      </TouchableOpacity>
-      </View>
-    </View>
+    </AuthForm>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
-    padding: 24,
+    padding: 16,
     backgroundColor: colors.background,
   },
   brandMark: {
@@ -182,13 +133,13 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 15,
     textAlign: "center",
-    marginBottom: 22,
+    marginBottom: 16,
     color: colors.muted,
   },
   formCard: {
     width: "100%",
     maxWidth: 440,
-    padding: 24,
+    padding: 18,
     backgroundColor: colors.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -211,6 +162,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 15,
@@ -235,7 +187,7 @@ const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 20,
+    marginVertical: 14,
   },
   dividerLine: {
     flex: 1,
@@ -248,32 +200,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
   },
-  googleButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 15,
-    borderRadius: 12,
-  },
-  googleIcon: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#4285F4",
-    marginRight: 10,
-  },
-  googleButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: colors.text,
-  },
   link: {
-    marginTop: 20,
+    marginTop: 8,
+    minHeight: 48,
+    justifyContent: "center",
     alignItems: "center",
   },
   linkText: {
+    textAlign: "center",
     color: colors.primary,
     fontSize: 16,
   },

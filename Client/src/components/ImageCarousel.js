@@ -24,14 +24,6 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
   const flatListRef = useRef(null);
 
   const validImages = images.filter(Boolean);
-  if (validImages.length === 0) {
-    return (
-      <View style={[styles.placeholder, { height, width: carouselStyleWidth }]}>
-        <Text style={styles.placeholderText}>No Image</Text>
-      </View>
-    );
-  }
-
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems.length > 0) {
       setActiveIndex(viewableItems[0].index ?? 0);
@@ -39,6 +31,14 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
   }).current;
 
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 50 }).current;
+
+  if (validImages.length === 0) {
+    return (
+      <View style={[styles.placeholder, { height, width: carouselStyleWidth }]}>
+        <Text style={styles.placeholderText}>No Image</Text>
+      </View>
+    );
+  }
 
   const scrollToImage = (index) => {
     setActiveIndex(index);
@@ -88,7 +88,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
             <TouchableOpacity
               key={idx}
               onPress={() => scrollToImage(idx)}
-              hitSlop={10}
+              style={styles.dotButton}
               accessibilityRole="button"
               accessibilityLabel={`Show image ${idx + 1}`}
               accessibilityState={{ selected: idx === activeIndex }}
@@ -151,13 +151,19 @@ const styles = StyleSheet.create({
   },
   dotsContainer: {
     position: "absolute",
-    bottom: 12,
+    bottom: 0,
     left: 0,
     right: 0,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: 6,
+  },
+  dotButton: {
+    width: 48,
+    height: 48,
+    flexShrink: 1,
+    justifyContent: "center",
+    alignItems: "center",
   },
   dot: {
     width: 8,
@@ -178,10 +184,10 @@ const styles = StyleSheet.create({
   navigationButton: {
     position: "absolute",
     top: "50%",
-    width: 40,
-    height: 40,
-    marginTop: -20,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    marginTop: -24,
+    borderRadius: 24,
     backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "center",
     alignItems: "center",

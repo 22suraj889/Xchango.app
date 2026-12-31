@@ -16,23 +16,13 @@ import {
   TextInput,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
+import { readError, READ_TIMEOUT } from "../../utils/network";
 import * as Location from "expo-location";
 import { AuthContext } from "../../context/AuthContext";
 import ImageCarousel from "../../components/ImageCarousel";
 import { colors } from "../../theme";
-
-// ─── Haversine distance (km) ───────────────────────────────
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const toRad = (v) => (v * Math.PI) / 180;
-  const R = 6371; // Earth radius km
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function getProfileLocation(user) {
   const coordinates = user?.location?.coordinates;
@@ -51,27 +41,30 @@ function getProfileLocation(user) {
 }
 
 export default function HomeScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [pagination, setPagination] = useState({ page: 1, hasMore: false });
-  const [location, setLocation] = useState(null);
+  // Undefined while resolving, null when the feed must run without location.
+  const [location, setLocation] = useState(undefined);
   const [modalVisible, setModalVisible] = useState(false);
   const [distance, setDistance] = useState("50"); // Default 50km
+  const [draft, setDraft] = useState("");
+  const [filterError, setFilterError] = useState("");
+  const [locationWarning, setLocationWarning] = useState("");
+  const latestRequest = useRef(0);
   const [error, setError] = useState(null);
-  const initialFetchComplete = useRef(false);
-  const loadingMoreRef = useRef(false);
+  const inFlight = useRef(null);
 
-  // ─── Initial fetch ─────────────────────────────────────────
+  // Resolve location only. The focus effect owns the initial request too.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const profileLocation = getProfileLocation(user);
       if (profileLocation) {
         setLocation(profileLocation);
-        await fetchItems(profileLocation);
-        initialFetchComplete.current = true;
         return;
       }
 
@@ -80,23 +73,20 @@ export default function HomeScreen({ navigation }) {
         if (status !== "granted") {
           // Still fetch items without location filter
           if (!cancelled) {
-            setError("Location permission denied — showing all items");
-            await fetchItems(null);
-            initialFetchComplete.current = true;
+            setLocationWarning("Location permission denied — showing all items");
+            setLocation(null);
           }
           return;
         }
         const loc = await Location.getCurrentPositionAsync({});
         if (!cancelled) {
           setLocation(loc.coords);
-          await fetchItems(loc.coords);
-          initialFetchComplete.current = true;
         }
       } catch (err) {
-        console.log("Location error:", err);
+        console.log("Location error");
         if (!cancelled) {
-          await fetchItems(null);
-          initialFetchComplete.current = true;
+          setLocationWarning("Location unavailable — showing all items");
+          setLocation(null);
         }
       }
     })();
@@ -106,11 +96,15 @@ export default function HomeScreen({ navigation }) {
   // ─── Fetch Items (exclude current user's) ──────────────────
   const fetchItems = useCallback(
     async (coords, page = 1, append = false) => {
+      // FlatList may reach the end while a tap is still being processed.
+      if (inFlight.current && (append || inFlight.current === page)) return;
+      inFlight.current = page;
+      const request = ++latestRequest.current;
+      setError(null);
       if (append) {
         setLoadingMore(true);
       } else {
         setLoading(true);
-        setError(null);
       }
       try {
         const params = new URLSearchParams();
@@ -126,7 +120,8 @@ export default function HomeScreen({ navigation }) {
           params.append("excludeOwner", user._id);
         }
         const qs = params.toString();
-        const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`);
+        const { data } = await client.get(`/items${qs ? `?${qs}` : ""}`, { timeout: READ_TIMEOUT });
+        if (request !== latestRequest.current) return;
         const fetchedItems = data.items || [];
         setItems((currentItems) => {
           if (!append) return fetchedItems;
@@ -139,12 +134,13 @@ export default function HomeScreen({ navigation }) {
         });
         setPagination(data.pagination || { page, hasMore: false });
       } catch (err) {
-        console.log("Error fetching items:", err);
-        setError("Failed to load items");
+        if (request === latestRequest.current) {
+          setError({ message: readError(err, "Couldn’t load items."), page });
+        }
       } finally {
-        if (append) {
+        if (request === latestRequest.current) {
+          inFlight.current = null;
           setLoadingMore(false);
-        } else {
           setLoading(false);
         }
       }
@@ -152,33 +148,36 @@ export default function HomeScreen({ navigation }) {
     [distance, user?._id]
   );
 
-  const loadMoreItems = useCallback(async () => {
-    if (
-      loading ||
-      loadingMoreRef.current ||
-      !pagination.hasMore
-    ) {
-      return;
-    }
-
-    loadingMoreRef.current = true;
-    try {
-      await fetchItems(location, pagination.page + 1, true);
-    } finally {
-      loadingMoreRef.current = false;
-    }
-  }, [fetchItems, loading, location, pagination.hasMore, pagination.page]);
+  const loadMoreItems = useCallback(() => {
+    if (loading || loadingMore || error || !pagination.hasMore) return;
+    fetchItems(location, pagination.page + 1, true);
+  }, [fetchItems, loading, loadingMore, error, location, pagination.hasMore, pagination.page]);
 
   const handleRefresh = () => fetchItems(location);
+  const retryPage = () => fetchItems(location, error.page, error.page > 1);
 
   const handleApplyFilter = () => {
+    if (!/^\d+(\.\d+)?$/.test(draft.trim()) || !Number.isFinite(Number(draft)) || Number(draft) <= 0) {
+      setFilterError("Enter a distance greater than zero.");
+      return;
+    }
+    // Never present the old search as results for a new distance.
+    if (draft.trim() !== distance) {
+      latestRequest.current++;
+      inFlight.current = null;
+      setLoadingMore(false);
+      setItems([]);
+      setError(null);
+      setPagination({ page: 1, hasMore: false });
+      setLoading(true);
+      setDistance(draft.trim());
+    }
     setModalVisible(false);
-    fetchItems(location);
   };
 
   useFocusEffect(
     useCallback(() => {
-      if (initialFetchComplete.current) {
+      if (location !== undefined) {
         fetchItems(location);
       }
     }, [fetchItems, location])
@@ -186,26 +185,13 @@ export default function HomeScreen({ navigation }) {
 
   // ─── Render Item Card ──────────────────────────────────────
   const renderItem = ({ item }) => {
-    // Calculate distance if we have user location and item has valid coords
-    let distanceText = null;
-    const itemCoords = item.location?.coordinates;
-    if (
-      location &&
-      itemCoords &&
-      itemCoords.length === 2 &&
-      (itemCoords[0] !== 0 || itemCoords[1] !== 0)
-    ) {
-      const km = haversineKm(
-        location.latitude,
-        location.longitude,
-        itemCoords[1], // lat
-        itemCoords[0]  // lng
-      );
-      distanceText = km < 1 ? `${Math.round(km * 1000)}m away` : `${km.toFixed(1)} km away`;
-    }
+    const distanceText = Number.isFinite(item.distanceKm)
+      ? item.distanceKm < 1 ? "Less than 1 km away" : `About ${item.distanceKm} km away`
+      : null;
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.card}
         activeOpacity={0.9}
         onPress={() => navigation.navigate("ItemDetails", { itemId: item._id })}
@@ -254,27 +240,39 @@ export default function HomeScreen({ navigation }) {
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.addItemBtn}
             onPress={() => navigation.navigate("AddItem")}
           >
             <Text style={styles.addItemBtnText}>+ Add Item</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.filterButton}
-            onPress={() => setModalVisible(true)}
+            disabled={!location}
+            onPress={() => {
+              setDraft(distance);
+              setFilterError("");
+              setModalVisible(true);
+            }}
           >
-            <Text style={styles.filterBtn}>Filter ({distance}km)</Text>
+            <Text style={styles.filterBtn}>{location ? `Filter (${distance}km)` : "All distances"}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {error && (
+      {(error || locationWarning) ? (
         <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error?.message || locationWarning}</Text>
+          {error && (
+            <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={retryPage}>
+              <Text style={styles.filterBtn}>Retry</Text>
+            </TouchableOpacity>
+          )}
         </View>
-      )}
+      ) : null}
 
-      {loading ? (
+      {loading && !items.length ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Finding items near you...</Text>
@@ -284,18 +282,22 @@ export default function HomeScreen({ navigation }) {
           data={items}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
-          contentContainerStyle={items.length === 0 ? styles.emptyList : styles.list}
+          contentContainerStyle={[items.length === 0 ? styles.emptyList : styles.list, { paddingBottom: 14 + bottom }]}
           refreshing={loading}
           onRefresh={handleRefresh}
           onEndReached={loadMoreItems}
           onEndReachedThreshold={0.5}
-          ListEmptyComponent={renderEmpty}
+          ListEmptyComponent={error ? null : renderEmpty}
           ListFooterComponent={
             loadingMore ? (
               <ActivityIndicator
                 style={styles.loadingMore}
                 color={colors.primary}
               />
+            ) : pagination.hasMore && !error && !loading ? (
+              <TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={loadMoreItems}>
+                <Text style={styles.filterBtn}>Load more</Text>
+              </TouchableOpacity>
             ) : null
           }
         />
@@ -312,18 +314,25 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.modalTitle}>Set Distance (km)</Text>
             <TextInput
               style={styles.input}
-              keyboardType="number-pad"
-              value={distance}
-              onChangeText={setDistance}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Distance in kilometers"
+              value={draft}
+              onChangeText={value => {
+                setDraft(value);
+                setFilterError("");
+              }}
             />
+            {filterError ? <Text accessibilityRole="alert" style={styles.errorText}>{filterError}</Text> : null}
             <View style={styles.modalButtons}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnCancel]}
                 onPress={() => setModalVisible(false)}
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnApply]}
                 onPress={handleApplyFilter}
               >
@@ -378,12 +387,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   filterButton: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.softBlue,
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 14,
   },
   addItemBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -394,6 +407,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 14,
   },
+  retry: { minHeight: 48, justifyContent: "center", alignItems: "center" },
   errorBanner: {
     backgroundColor: "#FFF7E8",
     paddingHorizontal: 16,
@@ -423,7 +437,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   emptyList: {
-    flex: 1,
+    flexGrow: 1,
   },
   loadingMore: {
     paddingVertical: 16,
@@ -520,7 +534,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalView: {
-    width: 300,
+    width: "92%",
+    maxWidth: 360,
     backgroundColor: colors.surface,
     borderRadius: 22,
     padding: 24,
@@ -538,7 +553,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   input: {
-    height: 44,
+    minHeight: 48,
     borderColor: colors.border,
     borderWidth: 1,
     width: "100%",
@@ -553,6 +568,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   modalBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     flex: 1,
     paddingVertical: 12,
     borderRadius: 10,

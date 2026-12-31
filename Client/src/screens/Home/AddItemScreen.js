@@ -8,27 +8,30 @@ import {
   Image,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Platform,
   KeyboardAvoidingView,
   Switch,
 } from "react-native";
-import * as ImagePicker from "expo-image-picker";
+import useListingPhotos, { MAX_IMAGES } from "../../utils/useListingPhotos";
 import { AuthContext } from "../../context/AuthContext";
+import { prepareListing } from "../../utils/listingForm";
+import { createListingSubmission } from "../../utils/listingSubmission";
+import { randomUUID } from "expo-crypto";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import client from "../../api/client";
 import SuccessModal from "../../components/SuccessModal";
 import { colors } from "../../theme";
 
-const MAX_IMAGES = 5;
-
 export default function AddItemScreen({ navigation }) {
+  const { bottom } = useSafeAreaInsets();
   const { user } = useContext(AuthContext);
 
   // ─── Form State ──────────────────────────────────────────
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [worth, setWorth] = useState("0");
-  const [images, setImages] = useState([]); // Array of base64 data URIs
+  const { images, pickImages, removeImage, processing, photoError } =
+    useListingPhotos();
   const [houseNumber, setHouseNumber] = useState(user?.houseNumber || "");
   const [building, setBuilding] = useState(user?.building || "");
   const [landmark, setLandmark] = useState(user?.landmark || "");
@@ -41,102 +44,26 @@ export default function AddItemScreen({ navigation }) {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
+  const [submit] = useState(() => createListingSubmission(client, null, randomUUID));
+  const [result, setResult] = useState({});
 
-  // ─── Image Picker ────────────────────────────────────────
-  const pickImages = async () => {
-    if (images.length >= MAX_IMAGES) {
-      Alert.alert("Limit Reached", `You can add up to ${MAX_IMAGES} photos.`);
-      return;
-    }
-
-    try {
-      const { status } =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== "granted") {
-        Alert.alert(
-          "Permission Needed",
-          "Please grant camera roll access to add photos."
-        );
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: MAX_IMAGES - images.length,
-        quality: 0.7,
-        base64: true,
-      });
-
-      if (!result.canceled && result.assets) {
-        const newImages = result.assets.map(
-          (asset) => `data:image/jpeg;base64,${asset.base64}`
-        );
-        setImages((prev) => [...prev, ...newImages].slice(0, MAX_IMAGES));
-      }
-    } catch (error) {
-      console.log("Image picker error:", error);
-      Alert.alert("Error", "Failed to pick images.");
-    }
-  };
-
-  const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // ─── Validation ──────────────────────────────────────────
-  const validate = () => {
-    const newErrors = {};
-    if (!name.trim()) newErrors.name = "Item name is required";
-    if (
-      !worth.trim() ||
-      !Number.isFinite(Number(worth)) ||
-      Number(worth) < 0
-    ) {
-      newErrors.worth = "Enter a valid item worth in rupees";
-    }
-    if (images.length === 0) newErrors.images = "At least one photo is required";
-    if (!city.trim()) newErrors.city = "City is required";
-    if (!state.trim()) newErrors.state = "State is required";
-    if (!pincode.trim()) newErrors.pincode = "Pincode is required";
-    if (!phone.trim()) newErrors.phone = "Phone number is required";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  // ─── Submit ──────────────────────────────────────────────
   const handleSubmit = async () => {
-    if (!validate()) return;
+    if (processing || loading || successVisible) return;
+    const { errors: validationErrors, payload } = prepareListing({
+      name, description, worth, images, phone, houseNumber, building, landmark,
+      city, state, pincode, isForExchange,
+    });
+    if (!result.needsCheck) {
+      setErrors(validationErrors);
+      if (!payload) return;
+    }
 
     setLoading(true);
-    try {
-      const payload = {
-        name: name.trim(),
-        description: description.trim(),
-        worth: Number(worth),
-        images,
-        phone: phone.trim(),
-        houseNumber: houseNumber.trim(),
-        building: building.trim(),
-        landmark: landmark.trim(),
-        city: city.trim(),
-        state: state.trim(),
-        pincode: pincode.trim(),
-        isForExchange,
-      };
-
-      const { data } = await client.post("/items", payload);
-
-      if (data.success) {
-        setSuccessVisible(true);
-      }
-    } catch (error) {
-      const msg =
-        error.response?.data?.error || "Failed to add item. Please try again.";
-      Alert.alert("Error", msg);
-    } finally {
-      setLoading(false);
-    }
+    const outcome = await submit(result.needsCheck ? undefined : payload);
+    if (!outcome) return; // A concurrent tap is handled by the original submission.
+    setResult(outcome);
+    setSuccessVisible(!!outcome.success);
+    setLoading(false);
   };
 
   const handleSuccessContinue = () => {
@@ -158,6 +85,7 @@ export default function AddItemScreen({ navigation }) {
         {options.required !== false && <Text style={styles.required}> *</Text>}
       </Text>
       <TextInput
+        accessibilityLabel={label}
         style={[
           styles.input,
           options.multiline && styles.multilineInput,
@@ -175,14 +103,14 @@ export default function AddItemScreen({ navigation }) {
           }
         }}
         placeholder={options.placeholder || `Enter ${label.toLowerCase()}`}
-        placeholderTextColor="#999"
+        placeholderTextColor={colors.muted}
         multiline={options.multiline}
         numberOfLines={options.numberOfLines}
         keyboardType={options.keyboardType || "default"}
         maxLength={options.maxLength}
       />
       {errors[errorKey] && (
-        <Text style={styles.errorText}>{errors[errorKey]}</Text>
+        <Text accessibilityRole="alert" style={styles.errorText}>{errors[errorKey]}</Text>
       )}
     </View>
   );
@@ -194,7 +122,7 @@ export default function AddItemScreen({ navigation }) {
     >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 + bottom }]}
         keyboardShouldPersistTaps="handled"
       >
         {/* ─── Header ─────────────────────────────────────── */}
@@ -242,7 +170,11 @@ export default function AddItemScreen({ navigation }) {
               <View key={index} style={styles.imagePreviewContainer}>
                 <Image source={{ uri }} style={styles.imagePreview} />
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove photo ${index + 1}`}
+                  hitSlop={12}
                   style={styles.removeImageBtn}
+                  disabled={loading || processing}
                   onPress={() => removeImage(index)}
                 >
                   <Text style={styles.removeImageText}>✕</Text>
@@ -252,17 +184,26 @@ export default function AddItemScreen({ navigation }) {
 
             {images.length < MAX_IMAGES && (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Add Photo"
                 style={styles.addImageBtn}
                 onPress={pickImages}
+                disabled={loading || processing}
               >
-                <Text style={styles.addImageIcon}>+</Text>
-                <Text style={styles.addImageLabel}>Add Photo</Text>
+                {processing ? (
+                  <ActivityIndicator accessibilityLabel="Preparing photos" />
+                ) : (
+                  <>
+                    <Text style={styles.addImageIcon}>+</Text>
+                    <Text style={styles.addImageLabel}>Add Photo</Text>
+                  </>
+                )}
               </TouchableOpacity>
             )}
           </ScrollView>
 
-          {errors.images && (
-            <Text style={styles.errorText}>{errors.images}</Text>
+          {(photoError || (!images.length && errors.images)) && (
+            <Text style={styles.errorText}>{photoError || errors.images}</Text>
           )}
         </View>
 
@@ -334,6 +275,7 @@ export default function AddItemScreen({ navigation }) {
               </Text>
             </View>
             <Switch
+              accessibilityLabel="Available for exchange"
               value={isForExchange}
               onValueChange={setIsForExchange}
               trackColor={{ false: colors.border, true: colors.primary }}
@@ -343,20 +285,23 @@ export default function AddItemScreen({ navigation }) {
         </View>
 
         {/* ─── Submit ─────────────────────────────────────── */}
+        {!!result.message && (
+          <Text accessibilityRole="alert" style={styles.notice}>{result.message}</Text>
+        )}
         <TouchableOpacity
-          style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
+          accessibilityRole="button"
+          style={[styles.submitBtn, (loading || processing) && styles.submitBtnDisabled]}
           onPress={handleSubmit}
-          disabled={loading}
+          disabled={loading || processing}
           activeOpacity={0.8}
         >
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.submitBtnText}>List Item</Text>
+            <Text style={styles.submitBtnText}>{result.needsCheck ? "Check My Items" : "List Item"}</Text>
           )}
         </TouchableOpacity>
 
-        <View style={{ height: 40 }} />
       </ScrollView>
       <SuccessModal
         visible={successVisible}
@@ -376,7 +321,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingBottom: 30,
     width: "100%",
     maxWidth: 820,
     alignSelf: "center",
@@ -493,9 +437,9 @@ const styles = StyleSheet.create({
     top: 4,
     right: 4,
     backgroundColor: "rgba(0,0,0,0.6)",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -528,6 +472,7 @@ const styles = StyleSheet.create({
   },
 
   // ── Submit button ──
+  notice: { marginHorizontal: 16, marginTop: 12, color: colors.text, fontSize: 15 },
   submitBtn: {
     backgroundColor: colors.primary,
     marginHorizontal: 16,

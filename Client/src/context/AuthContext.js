@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect } from "react";
-import { getItem, setItem, deleteItem } from "../utils/storage";
-import client from "../api/client";
+import { Text } from "react-native";
+import client, { authenticate, canRestoreSession, endSession, onSessionEnd, clearSession, storageBlocked } from "../api/client";
 
 export const AuthContext = createContext();
 
@@ -12,10 +12,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const loadUser = async () => {
       try {
-        const accessToken = await getItem("accessToken");
-        const refreshToken = await getItem("refreshToken");
-
-        if (accessToken && refreshToken) {
+        if (await canRestoreSession()) {
           // Verify token by fetching profile
           const { data } = await client.get("/users/me");
           if (data.success) {
@@ -23,21 +20,22 @@ export const AuthProvider = ({ children }) => {
           }
         }
       } catch (error) {
-        console.log("Failed to load user:", error.message);
+        if (error.response?.status === 401) await clearSession();
+        else console.warn("Failed to load user");
       } finally {
         setIsLoading(false);
       }
     };
 
+    const unsubscribe = onSessionEnd(() => setUser(null));
     loadUser();
+    return unsubscribe;
   }, []);
 
   const login = async (email, password) => {
     try {
-      const { data } = await client.post("/auth/login", { email, password });
+      const data = await authenticate("/auth/login", { email, password });
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
         setUser(data.user);
         return { success: true };
       }
@@ -51,10 +49,8 @@ export const AuthProvider = ({ children }) => {
 
   const signup = async (userData) => {
     try {
-      const { data } = await client.post("/auth/signup", userData);
+      const data = await authenticate("/auth/signup", userData);
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
         setUser(data.user);
         return { success: true };
       }
@@ -68,10 +64,8 @@ export const AuthProvider = ({ children }) => {
 
   const googleLogin = async (idToken) => {
     try {
-      const { data } = await client.post("/auth/google", { idToken });
+      const data = await authenticate("/auth/google", { idToken });
       if (data.success) {
-        await setItem("accessToken", data.accessToken);
-        await setItem("refreshToken", data.refreshToken);
         setUser(data.user);
         return { success: true };
       }
@@ -98,21 +92,10 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = async () => {
-    try {
-      const refreshToken = await getItem("refreshToken");
-      await client.post("/auth/logout", { refreshToken });
-    } catch (error) {
-      console.log("Logout error:", error.message);
-    } finally {
-      await deleteItem("accessToken");
-      await deleteItem("refreshToken");
-      setUser(null);
-    }
-  };
+  const logout = endSession;
 
   const updateUser = (userData) => {
-    setUser((prev) => ({ ...prev, ...userData }));
+    setUser((prev) => prev && ({ ...prev, ...userData }));
   };
 
   /**
@@ -121,13 +104,20 @@ export const AuthProvider = ({ children }) => {
    */
   const needsProfileCompletion = () => {
     if (!user) return false;
-    // Check if phone is missing
-    if (!user.phone) return true;
+    if (!user.phone || (user.googleId && user.phoneVerified !== true)) return true;
     // Check if location is default [0, 0]
     const coords = user.location?.coordinates;
     if (!coords) return true;
     return coords[0] === 0 && coords[1] === 0;
   };
+
+  if (storageBlocked) {
+    return (
+      <Text accessibilityRole="alert" style={{ margin: 24 }}>
+        Sign-in requires browser storage. Allow cookies and site data for Xchango, then reload this page.
+      </Text>
+    );
+  }
 
   return (
     <AuthContext.Provider

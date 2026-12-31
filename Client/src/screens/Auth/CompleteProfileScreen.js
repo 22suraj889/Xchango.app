@@ -6,19 +6,18 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
-  ScrollView,
 } from "react-native";
 import { AuthContext } from "../../context/AuthContext";
 import client from "../../api/client";
+import AuthForm from "./AuthForm";
 import { colors } from "../../theme";
 
 export default function CompleteProfileScreen() {
-  const { user, completeProfile } = useContext(AuthContext);
+  const { user, completeProfile, logout } = useContext(AuthContext);
+  const existingPhoneVerified = Boolean(user?.phone && user.phoneVerified === true);
 
   const [formData, setFormData] = useState({
-    phone: "",
-    phoneVerificationToken: "",
+    phone: user?.phone || "",
     houseNumber: "",
     building: "",
     landmark: "",
@@ -31,24 +30,22 @@ export default function CompleteProfileScreen() {
   const [loading, setLoading] = useState(false);
   const [phoneOtp, setPhoneOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
-  const [phoneVerified, setPhoneVerified] = useState(false);
-
-  // If the user already has a phone (not a Google Auth user, or somehow already set),
-  // we can pre-verify them. But usually Google users won't have it.
-  React.useEffect(() => {
-    if (user?.phone) {
-      setFormData((prev) => ({ ...prev, phone: user.phone }));
-      setPhoneVerified(true);
-    }
-  }, [user]);
+  const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [profileError, setProfileError] = useState("");
+  const phoneVerified = existingPhoneVerified || Boolean(phoneVerificationToken);
 
   const handleChange = (key, value) => {
-    setFormData({ ...formData, [key]: value });
+    if (loading) return;
+    setProfileError("");
+    setFormData(prev => ({ ...prev, [key]: value }));
   };
 
   const handleSendOtp = async () => {
+    if (loading || phoneVerified) return;
+    setOtpError("");
     if (!formData.phone || formData.phone.length < 10) {
-      Alert.alert("Error", "Please enter a valid phone number.");
+      setOtpError("Please enter a valid phone number.");
       return;
     }
     setLoading(true);
@@ -58,18 +55,20 @@ export default function CompleteProfileScreen() {
       });
       if (data.success) {
         setOtpSent(true);
-        Alert.alert("OTP Sent", "Check your phone for the OTP code.");
+        setPhoneOtp("");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Failed to send OTP.");
+      setOtpError(error.response?.data?.error || "Failed to send OTP.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleVerifyOtp = async () => {
+    if (loading || phoneVerified) return;
+    setOtpError("");
     if (!phoneOtp) {
-      Alert.alert("Error", "Please enter the OTP.");
+      setOtpError("Please enter the OTP.");
       return;
     }
     setLoading(true);
@@ -79,48 +78,49 @@ export default function CompleteProfileScreen() {
         otp: phoneOtp,
       });
       if (data.success) {
-        setPhoneVerified(true);
-        handleChange("phoneVerificationToken", data.token);
-        Alert.alert("Success", "Phone number verified!");
+        setPhoneVerificationToken(data.token);
+        setPhoneOtp("");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.error || "Verification failed.");
+      setOtpError(error.response?.data?.error || "Verification failed.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleSubmit = async () => {
-    const { phone, houseNumber, building, city, state, pincode } = formData;
+    if (loading) return;
+    const { phone, ...address } = formData;
+    const { houseNumber, building, city, state, pincode } = address;
 
     if (!phoneVerified) {
-      Alert.alert("Error", "Please verify your phone number first.");
+      setOtpError("Please verify your phone number first.");
       return;
     }
 
     if (!houseNumber || !building || !city || !state || !pincode) {
-      Alert.alert("Error", "Please fill in all required address fields.");
+      setProfileError("Please fill in all required address fields.");
       return;
     }
 
     setLoading(true);
-    const result = await completeProfile(formData);
-    setLoading(false);
-
-    if (!result.success) {
-      Alert.alert("Error", result.error);
+    setProfileError("");
+    try {
+      // A saved verified phone is unchanged. Only a new phone needs a fresh proof.
+      const result = await completeProfile(existingPhoneVerified
+        ? address
+        : { ...address, phone, phoneVerificationToken });
+      if (!result?.success) setProfileError(result?.error || "Failed to save profile.");
+    } catch {
+      setProfileError("Failed to save profile. Please try again.");
+    } finally {
+      setLoading(false);
     }
-    // On success, AuthContext updates user and App.js will route to home
   };
 
   return (
-    <ScrollView 
-      style={{ flex: 1 }}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <Text style={styles.title}>Complete Your Profile</Text>
+    <AuthForm contentContainerStyle={styles.container} standalone>
+      <Text accessibilityRole="header" style={styles.title}>Complete Your Profile</Text>
       <Text style={styles.subtitle}>
         Please verify your phone and add your address to start using Xchango.
       </Text>
@@ -131,19 +131,23 @@ export default function CompleteProfileScreen() {
         
         <View style={styles.row}>
           <TextInput
-            style={[styles.input, { flex: 1, marginBottom: 0 }]}
+            style={[styles.input, { flexGrow: 1, flexBasis: 196, marginBottom: 0 }]}
+            accessibilityLabel="Phone Number (required)"
             placeholder="Phone Number *"
             value={formData.phone}
             onChangeText={(t) => {
               handleChange("phone", t);
-              setPhoneVerified(false); // reset verification if they type a new number
+              setOtpError("");
+              setPhoneOtp("");
+              setPhoneVerificationToken("");
               setOtpSent(false);
             }}
             keyboardType="phone-pad"
-            editable={!phoneVerified}
+            editable={!phoneVerified && !loading}
           />
           {!phoneVerified && (
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.smallButton, loading && styles.disabledButton]}
               onPress={handleSendOtp}
               disabled={loading}
@@ -160,14 +164,20 @@ export default function CompleteProfileScreen() {
         {otpSent && !phoneVerified && (
           <View style={[styles.row, { marginTop: 10 }]}>
             <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              style={[styles.input, { flexGrow: 1, flexBasis: 196, marginBottom: 0 }]}
+              accessibilityLabel="Enter OTP"
               placeholder="Enter OTP"
               value={phoneOtp}
-              onChangeText={setPhoneOtp}
+              onChangeText={value => {
+                setOtpError("");
+                setPhoneOtp(value);
+              }}
               keyboardType="number-pad"
+              editable={!loading}
               maxLength={6}
             />
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.smallButton, { backgroundColor: "#34C759" }, loading && styles.disabledButton]}
               onPress={handleVerifyOtp}
               disabled={loading}
@@ -181,9 +191,13 @@ export default function CompleteProfileScreen() {
           </View>
         )}
 
-        {phoneVerified && (
-          <Text style={styles.verifiedText}>✅ Phone Verified</Text>
-        )}
+        {otpError ? (
+          <Text style={styles.error} accessibilityRole="alert">{otpError}</Text>
+        ) : phoneVerified || otpSent ? (
+          <Text style={styles.verifiedText} accessibilityLiveRegion="polite" role="status">
+            {phoneVerified ? "✅ Phone Verified" : "Check your phone for the OTP code."}
+          </Text>
+        ) : null}
       </View>
 
       {/* --- Address Section --- */}
@@ -191,36 +205,48 @@ export default function CompleteProfileScreen() {
         <Text style={styles.sectionTitle}>2. Address Details</Text>
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="House Number (required)"
           placeholder="House Number *"
           value={formData.houseNumber}
           onChangeText={(t) => handleChange("houseNumber", t)}
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="Building / Apartment (required)"
           placeholder="Building / Apartment *"
           value={formData.building}
           onChangeText={(t) => handleChange("building", t)}
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="Landmark (optional)"
           placeholder="Landmark (optional)"
           value={formData.landmark}
           onChangeText={(t) => handleChange("landmark", t)}
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="City (required)"
           placeholder="City *"
           value={formData.city}
           onChangeText={(t) => handleChange("city", t)}
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="State (required)"
           placeholder="State *"
           value={formData.state}
           onChangeText={(t) => handleChange("state", t)}
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="Pincode (required)"
           placeholder="Pincode *"
           value={formData.pincode}
           onChangeText={(t) => handleChange("pincode", t)}
@@ -228,14 +254,21 @@ export default function CompleteProfileScreen() {
         />
         <TextInput
           style={styles.input}
+          editable={phoneVerified && !loading}
+          accessibilityLabel="Country"
           placeholder="Country"
           value={formData.country}
           onChangeText={(t) => handleChange("country", t)}
         />
       </View>
 
+      {profileError ? (
+        <Text style={styles.error} accessibilityRole="alert">{profileError}</Text>
+      ) : null}
       <TouchableOpacity
+        accessibilityRole="button"
         style={[styles.button, (!phoneVerified || loading) && styles.disabledButton]}
+        accessibilityLabel="Save and continue"
         onPress={handleSubmit}
         disabled={!phoneVerified || loading}
       >
@@ -245,7 +278,15 @@ export default function CompleteProfileScreen() {
           <Text style={styles.buttonText}>Save & Continue</Text>
         )}
       </TouchableOpacity>
-    </ScrollView>
+      <TouchableOpacity
+        accessibilityRole="button"
+        onPress={logout}
+        disabled={loading}
+        style={loading && styles.disabledButton}
+      >
+        <Text style={styles.signOut}>Sign out</Text>
+      </TouchableOpacity>
+    </AuthForm>
   );
 }
 
@@ -256,7 +297,7 @@ const styles = StyleSheet.create({
     maxWidth: 720,
     alignSelf: "center",
     padding: 24,
-    paddingTop: 36,
+    paddingTop: 20,
     backgroundColor: colors.background,
   },
   title: {
@@ -289,10 +330,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   row: {
+    flexWrap: "wrap",
+    gap: 10,
     flexDirection: "row",
     alignItems: "center",
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 14,
@@ -306,12 +350,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     padding: 14,
     borderRadius: 12,
-    marginLeft: 10,
+    minHeight: 48,
     justifyContent: "center",
     alignItems: "center",
     minWidth: 90,
   },
   button: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: colors.primary,
     padding: 15,
     borderRadius: 12,
@@ -327,8 +373,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "bold",
   },
+  signOut: {
+    color: colors.primary,
+    textAlign: "center",
+    padding: 12,
+    fontWeight: "600",
+  },
+  error: { color: "#B00020", marginTop: 8 },
   verifiedText: {
-    color: colors.success,
+    color: "#176539",
     marginTop: 8,
     fontWeight: "bold",
   },

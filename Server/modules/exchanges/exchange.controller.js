@@ -1,7 +1,95 @@
 const Exchange = require("./exchange.model");
+const { queueEmail, dispatchEmail } = require("./acceptanceEmail");
 const Item = require("../items/item.model");
 const Chat = require("../chats/chat.model").Chat;
 const { createNotification } = require("../notifications/notification.controller");
+
+// Standalone MongoDB can atomically claim one item at a time. Always claim
+// the lower id first so reverse offers cannot each lock half of the pair.
+const reserveAndSave = async (exchange, items) => {
+  const ordered = [...items].sort((a, b) => a.id.localeCompare(b.id));
+  let saved = false;
+  try {
+    for (const item of ordered) {
+      const claim = await Item.updateOne(
+        {
+          _id: item._id,
+          owner: item.owner,
+          status: "AVAILABLE",
+          isForExchange: { $ne: false },
+        },
+        { $set: { status: "PENDING", pendingExchange: exchange._id } }
+      );
+      if (!claim.matchedCount) return false;
+    }
+    try {
+      await exchange.save();
+      saved = true;
+    } catch (error) {
+      // A lost write acknowledgement can look like a failed insert.
+      saved = Boolean(await Exchange.exists({ _id: exchange._id }));
+      throw error;
+    }
+    return true;
+  } finally {
+    // A losing request must never release another request's reservation.
+    if (!saved) {
+      await Item.updateMany(
+        {
+          _id: { $in: items.map((item) => item._id) },
+          status: "PENDING",
+          pendingExchange: exchange._id,
+        },
+        { $set: { status: "AVAILABLE" }, $unset: { pendingExchange: 1 } }
+      );
+    }
+  }
+};
+
+// Only the winner of a concurrent accept/cancel may mutate the items.
+const finishPending = async (exchange, status) => {
+  const reserved = {
+    status: "PENDING",
+    // Older pending exchanges predate the reservation field.
+    pendingExchange: { $in: [exchange._id, null] },
+    $or: [
+      { _id: exchange.requestedItem, owner: exchange.owner },
+      { _id: exchange.offeredItem, owner: exchange.requester },
+    ],
+  };
+  const changes = { status };
+  if (status === "ACCEPTED") {
+    // Capture names for older requests before their listings disappear.
+    const pair = await Item.find(reserved).select("name");
+    if (pair.length !== 2) return null;
+    const requested = pair.find(item => item._id.equals(exchange.requestedItem));
+    const offered = pair.find(item => item._id.equals(exchange.offeredItem));
+    changes.requestedItemName = exchange.requestedItemName || requested.name;
+    changes.offeredItemName = exchange.offeredItemName || offered.name;
+    const job = queueEmail();
+    if (job) changes.acceptanceEmail = job;
+  }
+
+  const updated = await Exchange.findOneAndUpdate(
+    { _id: exchange._id, status: "PENDING" },
+    { $set: changes },
+    { returnDocument: "after" }
+  );
+  if (!updated) return null;
+
+  if (status === "ACCEPTED") {
+    const result = await Item.deleteMany(reserved);
+    if (result.deletedCount !== 2) {
+      throw new Error("Could not remove both reserved exchange items.");
+    }
+  } else {
+    await Item.updateMany(reserved, {
+      $set: { status: "AVAILABLE" },
+      $unset: { pendingExchange: 1 },
+    });
+  }
+  return updated;
+};
 
 // ─── Create Exchange Request ───────────────────────────────
 
@@ -77,13 +165,12 @@ const createRequest = async (req, res, next) => {
       owner: requestedItem.owner,
     });
 
-    await exchange.save();
-
-    // Mark items as PENDING
-    await Promise.all([
-      Item.findByIdAndUpdate(requestedItemId, { status: "PENDING" }),
-      Item.findByIdAndUpdate(offeredItemId, { status: "PENDING" }),
-    ]);
+    if (!(await reserveAndSave(exchange, [requestedItem, offeredItem]))) {
+      return res.status(400).json({
+        success: false,
+        error: "One or both items are no longer available for exchange.",
+      });
+    }
 
     // Notify item owner
     await createNotification(
@@ -142,36 +229,16 @@ const acceptRequest = async (req, res, next) => {
       });
     }
 
-    if (exchange.status !== "PENDING") {
+    const accepted = await finishPending(exchange, "ACCEPTED");
+    if (!accepted) {
       return res.status(400).json({
         success: false,
-        error: "This exchange is no longer pending.",
+        error: "The exchange is no longer pending or its items are unavailable.",
       });
     }
 
-    const [requestedItem, offeredItem] = await Promise.all([
-      Item.findById(exchange.requestedItem),
-      Item.findById(exchange.offeredItem),
-    ]);
-    if (!requestedItem || !offeredItem) {
-      return res.status(400).json({
-        success: false,
-        error: "One or both items are no longer available.",
-      });
-    }
-
-    exchange.requestedItemName =
-      exchange.requestedItemName || requestedItem.name;
-    exchange.offeredItemName = exchange.offeredItemName || offeredItem.name;
-
-    // Update exchange status
-    exchange.status = "ACCEPTED";
-    await exchange.save();
-
-    // Exchanged listings are no longer available to either user or in search.
-    await Item.deleteMany({
-      _id: { $in: [exchange.requestedItem, exchange.offeredItem] },
-    });
+    // Delivery is independent of chat creation and the HTTP response.
+    dispatchEmail(accepted._id);
 
     // Create a chat between the two users
     const chat = new Chat({
@@ -205,7 +272,7 @@ const acceptRequest = async (req, res, next) => {
     res.json({
       success: true,
       message: "Exchange accepted. Chat created.",
-      exchange,
+      exchange: accepted,
       chatId: chat._id,
     });
   } catch (error) {
@@ -246,22 +313,12 @@ const deleteRequest = async (req, res, next) => {
       });
     }
 
-    if (exchange.status !== "PENDING") {
+    if (!(await finishPending(exchange, "DELETED"))) {
       return res.status(400).json({
         success: false,
         error: "This exchange is no longer pending.",
       });
     }
-
-    // Update status
-    exchange.status = "DELETED";
-    await exchange.save();
-
-    // Revert items back to AVAILABLE
-    await Promise.all([
-      Item.findByIdAndUpdate(exchange.requestedItem, { status: "AVAILABLE" }),
-      Item.findByIdAndUpdate(exchange.offeredItem, { status: "AVAILABLE" }),
-    ]);
 
     res.json({
       success: true,
@@ -283,8 +340,8 @@ const getActiveExchanges = async (req, res, next) => {
       ],
       status: "PENDING",
     })
-      .populate("requestedItem", "name images worth address")
-      .populate("offeredItem", "name images worth address")
+      .populate("requestedItem", "name images worth city state")
+      .populate("offeredItem", "name images worth city state")
       .populate("requester", "username profilePicture")
       .populate("owner", "username profilePicture")
       .sort({ createdAt: -1 })
@@ -314,8 +371,8 @@ const getExchangeHistory = async (req, res, next) => {
       status: { $in: ["ACCEPTED", "DELETED"] },
       updatedAt: { $gte: oneWeekAgo },
     })
-      .populate("requestedItem", "name images worth address")
-      .populate("offeredItem", "name images worth address")
+      .populate("requestedItem", "name images worth city state")
+      .populate("offeredItem", "name images worth city state")
       .populate("requester", "username profilePicture")
       .populate("owner", "username profilePicture")
       .sort({ updatedAt: -1 })
