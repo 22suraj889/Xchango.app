@@ -98,6 +98,13 @@ async function run() {
     args: ["--host-resolver-rules=MAP localhost:5000 127.0.0.1:" + server.address().port, "--no-proxy-server"],
   });
   const seller = await login(owner);
+  await text(seller, "+ Add Item").click();
+  await expect(text(seller, "List Your Item")).toBeVisible();
+  await navigate(seller, "Home");
+  await expect(text(seller, "List Your Item")).toHaveCount(0);
+  await expect(text(seller, "+ Add Item")).toBeVisible();
+  console.log("PASS drawer Home returns to the feed from Add Item");
+
   const draft = await createListing(seller, "Desk");
   await text(seller, "✏️ Edit").click();
   await seller.getByPlaceholder("Enter item name").fill("Oak desk");

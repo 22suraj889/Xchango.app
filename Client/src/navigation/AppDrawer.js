@@ -1,4 +1,5 @@
 import React, { useContext, useMemo } from "react";
+import { StackActions } from "@react-navigation/native";
 import {
   createDrawerNavigator,
   DrawerContentScrollView,
@@ -59,7 +60,26 @@ export default function AppDrawer() {
         sceneContainerStyle: { backgroundColor: colors.background },
       }}
     >
-      <Drawer.Screen name="Home" component={HomeStack} />
+      <Drawer.Screen
+        name="Home"
+        component={HomeStack}
+        listeners={({ navigation }) => ({
+          drawerItemPress: (event) => {
+            event.preventDefault();
+            const homeRoute = navigation
+              .getState()
+              .routes.find((route) => route.name === "Home");
+            if (homeRoute?.state?.key) {
+              navigation.dispatch({
+                ...StackActions.popToTop(),
+                target: homeRoute.state.key,
+              });
+            }
+            navigation.navigate("Home");
+            navigation.closeDrawer();
+          },
+        })}
+      />
       <Drawer.Screen name="My Items" component={MyItemsStack} />
       <Drawer.Screen name="Exchanges" component={ExchangesListScreen} />
       <Drawer.Screen name="Chats" component={ChatStack} />
