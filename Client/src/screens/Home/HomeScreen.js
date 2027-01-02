@@ -196,7 +196,11 @@ export default function HomeScreen({ navigation }) {
         activeOpacity={0.9}
         onPress={() => navigation.navigate("ItemDetails", { itemId: item._id })}
       >
-        <ImageCarousel images={item.images || []} height={220} />
+        <ImageCarousel
+          images={item.images || []}
+          height={220}
+          showControls={false}
+        />
         <View style={styles.info}>
           <View style={styles.infoRow}>
             <Text style={styles.name} numberOfLines={1}>{item.name}</Text>

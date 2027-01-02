@@ -92,7 +92,7 @@ export default function ExchangesListScreen({ navigation }) {
               item.requestedItemName ||
               "Item unavailable"}
           </Text>
-          <Text style={styles.owner}>Owner: {item.owner.username}</Text>
+          <Text style={styles.owner}>Owner: {item.owner?.username || "Unknown"}</Text>
         </View>
         <View style={styles.iconContainer}>
           <Text style={{ fontSize: 24 }}>⇄</Text>
@@ -104,7 +104,7 @@ export default function ExchangesListScreen({ navigation }) {
               item.offeredItemName ||
               "Item unavailable"}
           </Text>
-          <Text style={styles.owner}>By: {item.requester.username}</Text>
+          <Text style={styles.owner}>By: {item.requester?.username || "Unknown"}</Text>
         </View>
       </View>
 

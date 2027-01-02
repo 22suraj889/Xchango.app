@@ -16,7 +16,12 @@ import { colors } from "../theme";
  *   height  — carousel height (default 250)
  *   width   — optional fixed carousel width
  */
-export default function ImageCarousel({ images = [], height = 250, width }) {
+export default function ImageCarousel({
+  images = [],
+  height = 250,
+  width,
+  showControls = true,
+}) {
   const [containerWidth, setContainerWidth] = useState(0);
   const carouselWidth = width || containerWidth;
   const carouselStyleWidth = width || "100%";
@@ -82,7 +87,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
       )}
 
       {/* Dot indicators — only show when > 1 image */}
-      {carouselWidth > 0 && validImages.length > 1 && (
+      {showControls && carouselWidth > 0 && validImages.length > 1 && (
         <View style={styles.dotsContainer}>
           {validImages.map((_, idx) => (
             <TouchableOpacity
@@ -104,7 +109,7 @@ export default function ImageCarousel({ images = [], height = 250, width }) {
         </View>
       )}
 
-      {carouselWidth > 0 && validImages.length > 1 && (
+      {showControls && carouselWidth > 0 && validImages.length > 1 && (
         <>
           <TouchableOpacity
             style={[styles.navigationButton, styles.previousButton]}
